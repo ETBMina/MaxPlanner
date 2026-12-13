@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using MaxPlanner.Presentation.Common;
-using MaxPlanner.Presentation.Common.Controls;
 using MaxPlanner.Presentation.Common.Dialogs;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -20,7 +19,8 @@ namespace MaxPlanner.Presentation.Tasks;
 /// <see cref="EditorDialogShell"/> wires the dialog buttons, Ctrl+Enter and Alt+Left; code-behind handles what needs
 /// event args or the row's item (Enter keys, checklist rows), keeps the Status/Priority/CR selections in step with it
 /// (a two-way SelectedItem could run before ItemsSource), moves focus where the ViewModel asks, reflows the fields by
-/// width (design §5.0), shows the hover-revealed copy and checklist row actions, and turns a checklist drag into a draft move.
+/// width (design §5.0), builds the More menu from the shared definition, shows the hover-revealed checklist row actions,
+/// and turns a checklist drag into a draft move.
 /// </summary>
 public sealed partial class TaskEditorDialog : ContentDialog
 {
@@ -37,6 +37,11 @@ public sealed partial class TaskEditorDialog : ContentDialog
         EditorDialogShell.Attach(this, viewModel, Root, OnFocusRequested, FirstField, ApplyLayout);
         StatusCombo.SelectedItem = viewModel.SelectedStatus;
         PriorityCombo.SelectedItem = viewModel.SelectedPriority;
+        EditorMoreMenu.Build(
+            MoreFlyout,
+            "TaskEditor",
+            EditorMoreMenuRules.ItemsFor(EditorMoreMenuKind.Task, viewModel.IsPullRequestAvailable),
+            item => viewModel.MoreActionFor(item, ClipboardText.Set));
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         Unloaded += (_, _) => viewModel.PropertyChanged -= OnViewModelPropertyChanged;
     }
@@ -154,31 +159,6 @@ public sealed partial class TaskEditorDialog : ContentDialog
 
     // Hide raises Closing with no result, so a dirty draft asks first, as Cancel and Esc do (design §5.8).
     private void OnCloseClick(object sender, RoutedEventArgs e) => Hide();
-
-    // The plain numbers, not the configured Copy ID format. A copy shows "Copied" at the button and is announced.
-    private void OnCopyCrNumberClick(object sender, RoutedEventArgs e) => Copy(sender, ViewModel.CrNumberToCopy);
-
-    private void OnCopyTaskNumberClick(object sender, RoutedEventArgs e) => Copy(sender, ViewModel.TaskNumberToCopy);
-
-    // More › Copy ID copies the configured Copy ID text, like the Board and Grid menus, and announces it.
-    private void OnMoreMenuOpening(object sender, object e) => CopyIdItem.IsEnabled = ViewModel.CanCopyId;
-
-    private void OnCopyIdClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.CanCopyId)
-        {
-            var text = ViewModel.CopyIdText;
-            ViewModel.ReportCopied(text, ClipboardText.Set(text));
-        }
-    }
-
-    private void Copy(object sender, string text)
-    {
-        if (ViewModel.ReportCopied(text, ClipboardText.Set(text)) && sender is FrameworkElement button)
-        {
-            CopyFeedback.Show(button);
-        }
-    }
 
     private void OnRevealPointerEntered(object sender, PointerRoutedEventArgs e)
     {

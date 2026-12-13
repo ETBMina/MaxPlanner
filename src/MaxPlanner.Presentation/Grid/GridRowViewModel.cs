@@ -363,7 +363,9 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
         {
             GridColumns.Status => DraftStatus is { } status && status.Id != baseModel.Status.Id,
             GridColumns.Priority => DraftPriority is { } priority && baseModel.Task is { } task && priority.Id != task.Priority.Id,
-            GridColumns.StartDate or GridColumns.EndDate => DraftDates.FromPicker(DraftDate) != DateOf(baseModel, EditingColumn) || (DraftDateCleared && DraftDate is null),
+            // The same rule as the command's date intent: a clear, even one followed by picking the date again, is an edit.
+            GridColumns.StartDate or GridColumns.EndDate =>
+                DraftDates.Intent(DraftDates.FromPicker(DraftDate), DateOf(baseModel, EditingColumn), DraftDateCleared).Kind != DateIntentKind.Unchanged,
             GridColumns.Designer => !TokensEqual(PersonToken(baseModel.Task?.Designer).Select(t => t.Id)),
             GridColumns.Developer => !TokensEqual(PersonToken(baseModel.Task?.Developer).Select(t => t.Id)),
             GridColumns.Tags => !TokensEqual(baseModel.Task?.Tags.Select(t => t.Id.Value)),

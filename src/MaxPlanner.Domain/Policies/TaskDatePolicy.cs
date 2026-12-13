@@ -44,7 +44,9 @@ public static class TaskDatePolicy
                 startDate = today;
             }
 
-            if (to.IsCompleted && endDate is null && end.Kind != DateIntentKind.Cleared)
+            // Completing stamps today even over an earlier EndDate (a re-completion); only an explicit set
+            // or clear of EndDate in this same command wins.
+            if (to.IsCompleted && end.Kind == DateIntentKind.Unchanged)
             {
                 endDate = today;
             }

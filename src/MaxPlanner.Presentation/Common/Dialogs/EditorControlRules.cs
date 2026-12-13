@@ -16,7 +16,7 @@ public static class EditorControlRules
     public static string ReloadMessageKeyOrDefault(string? key) => string.IsNullOrEmpty(key) ? DefaultReloadMessageKey : key;
 
     /// <summary>
-    /// Whether the CR and Subtask card editors' More button is enabled (design §5.11): never for a record not saved yet;
+    /// Whether the CR editor's More button is enabled (design §5.11): never for a record not saved yet;
     /// otherwise while Delete… can run, or while Create pull request… is offered, which needs no write and so also works
     /// on a read-only record.
     /// </summary>

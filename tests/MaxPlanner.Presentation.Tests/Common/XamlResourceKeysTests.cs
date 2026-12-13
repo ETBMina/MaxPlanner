@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using AwesomeAssertions;
+using MaxPlanner.Presentation.Common.Dialogs;
 using MaxPlanner.Presentation.Common.Services;
 
 namespace MaxPlanner.Presentation.Tests.Common;
@@ -84,6 +85,17 @@ public sealed class XamlResourceKeysTests
     [MemberData(nameof(PageHeaderUids))]
     public void A_page_headers_title_or_subtitle_resolves_to_the_resw_text(string uid) =>
         Resolve(XamlResourceKeys.Text(uid)).Should().Be(Resw.Value[uid + ".Text"]);
+
+    // Both editors' More menus are built in code from EditorMoreMenuRules and read these labels.
+    [Fact]
+    public void Every_more_menu_item_label_resolves_to_the_resw_text()
+    {
+        foreach (var item in EditorMoreMenuRules.AllItems.Where(i => i != EditorMoreItem.Separator))
+        {
+            var uid = EditorMoreMenuRules.TextUid(item);
+            Resolve(XamlResourceKeys.Text(uid)).Should().Be(Resw.Value[uid + ".Text"]);
+        }
+    }
 
     private static string Resolve(string key)
     {

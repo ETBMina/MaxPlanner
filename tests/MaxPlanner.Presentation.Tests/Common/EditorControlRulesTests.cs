@@ -23,7 +23,7 @@ public sealed class EditorControlRulesTests
     public void A_missing_reload_message_key_falls_back_to_the_default(string? key, string expected) =>
         EditorControlRules.ReloadMessageKeyOrDefault(key).Should().Be(expected);
 
-    // Design §5.11: a read-only CR or Subtask card still reaches Create pull request… while the integration is on.
+    // Design §5.11: a read-only CR still reaches Create pull request… while the integration is on.
     [Theory]
     [InlineData(true, false, true, false)]
     [InlineData(true, true, true, false)]

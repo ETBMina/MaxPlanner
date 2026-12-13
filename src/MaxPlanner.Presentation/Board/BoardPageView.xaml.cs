@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
 using MaxPlanner.Presentation.Common;
@@ -46,14 +47,33 @@ public sealed partial class BoardPageView : UserControl, Shell.IPageView
     private ScrollViewer? _verticalScroller;
     private double _pageProgress;
 
+    // Design §7.7: the moved card while focus is being placed on it (BoardScrollRules.HoldsHorizontalScroll), with a
+    // fallback timer that ends that state when no bring-into-view request for the card arrives.
+    private static readonly TimeSpan MovedCardFocusTimeout = TimeSpan.FromSeconds(1);
+    private BoardCardViewModel? _focusingMovedCard;
+    private DispatcherQueueTimer? _movedCardFocusTimer;
+
+    // Design §7.7 safety net: the Board's horizontal offset when the move started, and the moved card's container.
+    private double? _moveStartOffset;
+    private Control? _movedCardContainer;
+
+    // A search changed while the page was hidden: its bucket lists return to the top when it is shown.
+    private bool _isHidden;
+    private bool _hasPendingBucketScrollReset;
+
     public BoardPageView(BoardPageViewModel viewModel)
     {
         ViewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         InitializeComponent();
         PageLayout.OnWidthChanged(this, OnWidthChanged);
         ViewModel.FocusRequested += OnFocusRequested;
+        ViewModel.BucketScrollResetRequested += OnBucketScrollResetRequested;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         BucketPicker.SelectedItem = ViewModel.SelectedBucket;
+
+        // A bring-into-view request bubbles from a card through its bucket list's scroller (which scrolls it vertically)
+        // to the Board's horizontal scroller; during a move it stops here, so the Board keeps its horizontal offset.
+        BucketsHost.BringIntoViewRequested += OnBucketsBringIntoViewRequested;
 
         // Edge auto-scroll watches drag events that bucket lists may already have handled.
         BucketsScroller.AddHandler(DragOverEvent, new DragEventHandler(OnScrollerDragOver), true);
@@ -65,6 +85,8 @@ public sealed partial class BoardPageView : UserControl, Shell.IPageView
         {
             StopAutoScroll();
             ClearDropFeedback();
+            _movedCardFocusTimer?.Stop();
+            SetFocusingMovedCard(null);
         };
     }
 
@@ -116,11 +138,21 @@ public sealed partial class BoardPageView : UserControl, Shell.IPageView
     }
 
     /// <inheritdoc/>
-    public void OnShown() => PageContent.OnPageShown();
+    public void OnShown()
+    {
+        _isHidden = false;
+        PageContent.OnPageShown();
+        if (_hasPendingBucketScrollReset)
+        {
+            _hasPendingBucketScrollReset = false;
+            ScrollBucketsToTop();
+        }
+    }
 
     /// <inheritdoc/>
     public void OnHidden()
     {
+        _isHidden = true;
         StopAutoScroll();
         ClearDropFeedback();
         PageContent.OnPageHidden();
@@ -235,6 +267,12 @@ public sealed partial class BoardPageView : UserControl, Shell.IPageView
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(BoardPageViewModel.IsMoveInProgress))
+        {
+            OnMoveInProgressChanged();
+            return;
+        }
+
         if (e.PropertyName != nameof(BoardPageViewModel.SelectedBucket))
         {
             return;
@@ -493,21 +531,164 @@ public sealed partial class BoardPageView : UserControl, Shell.IPageView
 
         if (_lists.TryGetValue(request.Bucket, out var list))
         {
-            FocusCard(list, request.Card);
+            FocusCard(list, request.Card, isMovedCard: true);
         }
     }
 
-    // Design §7.7: focus follows the moved card; scrolling happens only to bring it into view.
-    private void FocusCard(BoardCardList list, BoardCardViewModel card)
+    // Design §7.7: focus follows the moved card; scrolling happens only to bring it into view. While a moved card is
+    // being focused, the Board scrolls sideways only if the card is not already in view (OnBucketsBringIntoViewRequested).
+    private void FocusCard(BoardCardList list, BoardCardViewModel card, bool isMovedCard = false)
     {
+        SetFocusingMovedCard(isMovedCard ? card : null);
         list.ScrollIntoView(card);
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (list.ContainerFromItem(card) is Control container)
+            if (list.ContainerFromItem(card) is not Control container)
             {
-                container.Focus(FocusState.Keyboard);
+                // No container to focus, so no bring-into-view request will follow.
+                if (_focusingMovedCard == card)
+                {
+                    _focusingMovedCard = null;
+                }
+
+                return;
+            }
+
+            container.Focus(FocusState.Keyboard);
+            if (isMovedCard)
+            {
+                _movedCardContainer = container;
+                BucketsScroller.LayoutUpdated -= OnMovedCardLaidOut;
+                BucketsScroller.LayoutUpdated += OnMovedCardLaidOut;
             }
         });
+    }
+
+    // The moved card stays "being focused" until its own bring-into-view request was handled (OnBucketsBringIntoViewRequested).
+    // Focus may raise that request on a later layout tick, so the state does not end on a dispatcher turn. The timer ends
+    // the whole move (focus state and offset safety net) whether or not that request arrived, so nothing can stay on.
+    private void SetFocusingMovedCard(BoardCardViewModel? card)
+    {
+        _focusingMovedCard = card;
+        _movedCardFocusTimer?.Stop();
+        if (card is null)
+        {
+            EndMoveScroll();
+            return;
+        }
+
+        if (_movedCardFocusTimer is null)
+        {
+            _movedCardFocusTimer = DispatcherQueue.CreateTimer();
+            _movedCardFocusTimer.Interval = MovedCardFocusTimeout;
+            _movedCardFocusTimer.IsRepeating = false;
+            _movedCardFocusTimer.Tick += (_, _) =>
+            {
+                RestoreMoveStartOffset();
+                _focusingMovedCard = null;
+                EndMoveScroll();
+            };
+        }
+
+        _movedCardFocusTimer.Start();
+    }
+
+    // Design §7.7 safety net: the Board's offset when a move starts.
+    private void OnMoveInProgressChanged()
+    {
+        if (ViewModel.IsMoveInProgress)
+        {
+            _moveStartOffset = BucketsScroller.HorizontalOffset;
+        }
+        else if (_focusingMovedCard is null && _movedCardFocusTimer?.IsRunning != true)
+        {
+            // Failed, or saved but hidden by the search: there is no card to focus.
+            EndMoveScroll();
+        }
+    }
+
+    private void OnMovedCardLaidOut(object? sender, object e)
+    {
+        BucketsScroller.LayoutUpdated -= OnMovedCardLaidOut;
+        RestoreMoveStartOffset();
+    }
+
+    // If the Board's horizontal offset changed during the move anyway, it goes back to where the move started when the
+    // moved card is fully visible there (BoardScrollRules.RestoresHorizontalOffset).
+    private void RestoreMoveStartOffset()
+    {
+        if (_moveStartOffset is not { } start || _movedCardContainer is not { IsLoaded: true } container)
+        {
+            return;
+        }
+
+        var bounds = container.TransformToVisual(BucketsScroller).TransformBounds(new Rect(0, 0, container.ActualWidth, container.ActualHeight));
+        if (BoardScrollRules.RestoresHorizontalOffset(start, BucketsScroller.HorizontalOffset, bounds.Left, bounds.Right, BucketsScroller.ViewportWidth))
+        {
+            BucketsScroller.ChangeView(start, null, null, disableAnimation: true);
+        }
+    }
+
+    private void EndMoveScroll()
+    {
+        BucketsScroller.LayoutUpdated -= OnMovedCardLaidOut;
+        _moveStartOffset = null;
+        _movedCardContainer = null;
+    }
+
+    // A request bubbles from its target through the bucket list's scroller (which scrolls it vertically) to here, before
+    // the Board's horizontal scroller. During a move it stops here (BoardScrollRules.HoldsHorizontalScroll), so the Board
+    // keeps its horizontal offset, unless it is the moved card's own request and the card is fully or partly outside the
+    // viewport: then it goes on, and the Board scrolls just enough to show the card.
+    private void OnBucketsBringIntoViewRequested(UIElement sender, BringIntoViewRequestedEventArgs args)
+    {
+        var isMovedCard = _focusingMovedCard is { } card
+            && FindContainer(args.OriginalSource as DependencyObject) is { } container
+            && container.Content == card;
+        var isMoveRelated = ViewModel.IsMoveInProgress || _focusingMovedCard is not null;
+        if (isMoveRelated && args.TargetElement is { } target)
+        {
+            // Relative to the scroller's own origin, so the visible range is 0..ViewportWidth whatever the offset.
+            var bounds = target.TransformToVisual(BucketsScroller).TransformBounds(args.TargetRect);
+            if (BoardScrollRules.HoldsHorizontalScroll(isMoveRelated, isMovedCard, bounds.Left, bounds.Right, BucketsScroller.ViewportWidth))
+            {
+                args.Handled = true;
+            }
+        }
+
+        if (isMovedCard)
+        {
+            // The card's own request was handled; the timer still ends the move's offset safety net.
+            _focusingMovedCard = null;
+        }
+    }
+
+    // Design §7.7 / ADR 0010: only a changed search moves the bucket lists (BoardScrollRules.ResetsBucketScroll).
+    private void OnBucketScrollResetRequested(object? sender, EventArgs e)
+    {
+        if (_isHidden)
+        {
+            _hasPendingBucketScrollReset = true;
+            return;
+        }
+
+        ScrollBucketsToTop();
+    }
+
+    // The lists lay out their new cards on the next layout pass, and keep their first visible card in view while cards
+    // are inserted above it; scrolling after that pass is not undone by it.
+    private void ScrollBucketsToTop()
+    {
+        foreach (var list in _lists.Values)
+        {
+            void OnLaidOut(object? sender, object e)
+            {
+                list.LayoutUpdated -= OnLaidOut;
+                FindScroller(list)?.ChangeView(null, 0, null, disableAnimation: true);
+            }
+
+            list.LayoutUpdated += OnLaidOut;
+        }
     }
 
     // ----- Drag and drop (design §4.2 drop feedback, §9) -----

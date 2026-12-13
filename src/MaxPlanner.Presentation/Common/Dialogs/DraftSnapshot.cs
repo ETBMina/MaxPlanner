@@ -37,11 +37,23 @@ internal static class DraftDates
     public static DateOnly? FromPicker(DateTimeOffset? value) => value is { } v ? DateOnly.FromDateTime(v.DateTime) : null;
 
     /// <summary>
-    /// B-04: an unchanged date sends no intent, so automation may fill it on a transition; an edited date is
-    /// set; a cleared date is an explicit clear that automation must respect in this save.
+    /// B-04: a date the user did not touch sends no intent, so automation may fill or replace it on a
+    /// transition; an edited date is set and a cleared one is cleared, and automation must respect both in
+    /// this save. Clearing and then picking the original date again still counts as an edit.
     /// </summary>
     public static DateIntent Intent(DateOnly? draft, DateOnly? based, bool cleared) =>
-        draft != based ? (draft is { } d ? DateIntent.Set(d) : DateIntent.Cleared)
-        : draft is null && cleared ? DateIntent.Cleared
+        draft != based || cleared ? (draft is { } d ? DateIntent.Set(d) : DateIntent.Cleared)
         : DateIntent.Unchanged;
+
+    /// <summary>
+    /// Conflict review (design §5.10): whether a date's explicit-clear mark survives reloading the saved record under
+    /// the draft. It does when the user kept their date, or when their date equals the saved one (no row to choose,
+    /// but the clear, or a clear and re-pick, is still their explicit intent for B-04); taking the saved date drops it.
+    /// </summary>
+    /// <param name="wasCleared">The draft's mark before the reload.</param>
+    /// <param name="isKept">The user kept their value of this date.</param>
+    /// <param name="mine">The draft's date.</param>
+    /// <param name="saved">The saved record's date.</param>
+    public static bool KeepsClear(bool wasCleared, bool isKept, DateOnly? mine, DateOnly? saved) =>
+        wasCleared && (isKept || mine == saved);
 }

@@ -139,6 +139,26 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
     private Task Save() => UiTasks.RunGuardedAsync(SaveAsync);
 
     /// <summary>
+    /// After a copy (an info box copy icon or More › Copy ID) put <paramref name="copiedText"/> on the clipboard
+    /// (<paramref name="reachedClipboard"/>): announces "Copied RP-116" and returns true, so the caller shows its
+    /// "Copied" hint; otherwise does nothing.
+    /// </summary>
+    public bool ReportCopied(string copiedText, bool reachedClipboard)
+    {
+        if (!CopyFeedbackRules.ShowsFeedback(copiedText, reachedClipboard))
+        {
+            return false;
+        }
+
+        Context.Announce(Context.Strings.Format("Copy_Announcement", copiedText));
+        return true;
+    }
+
+    /// <summary>The <c>CopiedCommand</c> of an info box copy icon, which runs only after the text reached the clipboard.</summary>
+    [RelayCommand]
+    private void AnnounceCopied(string? copiedText) => ReportCopied(copiedText ?? string.Empty, reachedClipboard: true);
+
+    /// <summary>
     /// Esc, Cancel, an outside click or a follow-up. A draft with changes cancels the close and asks for the Save /
     /// Discard / Continue editing confirmation (design §5.8).
     /// </summary>

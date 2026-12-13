@@ -27,6 +27,24 @@ public sealed class SubtaskCardTests
     }
 
     [Fact]
+    [Trait("Req", "B-04")]
+    public void Completing_a_card_again_replaces_its_end_date_and_leaves_the_parent_untouched()
+    {
+        var parent = UnlinkedTask(Completed);
+        var card = SubtaskCard.Create(new SubtaskCardId(Guid.NewGuid()), parent.Id, SubtitleText.Create("Fix freeze copy").Value, null,
+            Completed, DateIntent.Unchanged, DateIntent.Unchanged, 1_024, Today, Now).Value;
+
+        var reopened = card.MoveTo(Completed, Backlog, 1_024, DateIntent.Unchanged, DateIntent.Unchanged, Today.AddDays(1), Now).Value;
+        var redone = reopened.Update(card.Subtitle, null, Backlog, Completed, 1_024, DateIntent.Unchanged, DateIntent.Unchanged, Today.AddDays(4), Now).Value;
+        var redoneWithDate = reopened.Update(card.Subtitle, null, Backlog, Completed, 1_024, DateIntent.Unchanged, DateIntent.Set(Today.AddDays(2)), Today.AddDays(4), Now).Value;
+
+        reopened.Dates.End.Should().Be(Today);
+        redone.Dates.End.Should().Be(Today.AddDays(4));
+        redoneWithDate.Dates.End.Should().Be(Today.AddDays(2));
+        parent.Dates.End.Should().Be(Today);
+    }
+
+    [Fact]
     public void A_card_requires_a_subtitle()
     {
         SubtitleText.Create("  ").IsSuccess.Should().BeFalse();

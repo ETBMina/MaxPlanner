@@ -386,9 +386,9 @@ Apply this policy in every normal create/update/status command for **tasks and S
 | Event | Date behavior |
 |---|---|
 | Create in, or transition to, a status with SetsStartDate | If StartDate is absent and not explicitly cleared in this command, set local today |
-| Create in, or transition to, a completed status | If EndDate is absent and not explicitly cleared in this command, set local today |
+| Create in, or transition to, a completed status | Set EndDate to local today, replacing an earlier EndDate, unless this command explicitly sets or clears EndDate (owner decision, 2026-12-01: a reopened record completed again gets the new completion day) |
 | Edit other fields without a status transition | Do not fill dates |
-| A date already exists or is explicitly supplied | Preserve it; validate the resulting range |
+| A date already exists or is explicitly supplied | Preserve it (except EndDate on a transition to a completed status, above); validate the resulting range |
 | Explicit manual clear | Keep it null for this command; later genuine qualifying transition may set it again |
 | Reopen a completed task or Subtask card | **Design default:** preserve recorded dates; user can explicitly clear/edit them |
 | Import/migration/restore | Preserve supplied historical dates; do not stamp imported work with today's date |

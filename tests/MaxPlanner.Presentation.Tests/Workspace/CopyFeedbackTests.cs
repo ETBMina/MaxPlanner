@@ -1,7 +1,9 @@
 using AwesomeAssertions;
+using MaxPlanner.Application.Settings;
 using MaxPlanner.Domain.Identifiers;
 using MaxPlanner.Presentation.Board;
 using MaxPlanner.Presentation.Common;
+using MaxPlanner.Presentation.SubtaskCards;
 using MaxPlanner.Presentation.Tasks;
 using MaxPlanner.Presentation.Tests.Testing;
 using MaxPlanner.Presentation.Workspace;
@@ -33,6 +35,70 @@ public sealed class CopyFeedbackTests
     [Fact]
     public void The_hint_closes_by_itself_after_one_and_a_half_seconds() =>
         CopyFeedbackRules.HintDuration.Should().Be(TimeSpan.FromSeconds(1.5));
+
+    [Theory]
+    [InlineData("RP-116", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_copy_icon_shows_only_with_a_value_to_copy(string? text, bool shown) =>
+        CopyFeedbackRules.CanCopy(text).Should().Be(shown);
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public void A_copy_icon_is_revealed_by_hover_focus_or_its_check_mark(bool isPointerOver, bool isFocusWithin, bool isCheckShown, bool revealed) =>
+        CopyFeedbackRules.IsCopyIconRevealed(isPointerOver, isFocusWithin, isCheckShown).Should().Be(revealed);
+
+    [Theory]
+    [InlineData(false, true, true, CopyGlyphSwap.Animated)]
+    [InlineData(false, true, false, CopyGlyphSwap.Instant)]
+    [InlineData(true, false, true, CopyGlyphSwap.Animated)]
+    [InlineData(true, false, false, CopyGlyphSwap.Instant)]
+    [InlineData(true, true, true, CopyGlyphSwap.None)]
+    [InlineData(false, false, true, CopyGlyphSwap.None)]
+    public void The_check_mark_animates_unless_animations_are_off_and_a_repeated_copy_does_not_restart_it(
+        bool isCheckShown, bool showCheck, bool animationsEnabled, CopyGlyphSwap swap) =>
+        CopyFeedbackRules.GlyphSwap(isCheckShown, showCheck, animationsEnabled).Should().Be(swap);
+
+    [Fact]
+    public void The_subtask_card_editor_copies_its_parents_numbers_and_its_copy_id()
+    {
+        SubtaskCardId card = default;
+        using var h = WorkspaceHarness.Create(async s =>
+        {
+            var cr = await s.CrAsync("CR-1067", "Card limits API");
+            card = await s.CardAsync(await s.TaskAsync(null, cr: cr), "Design review");
+        });
+        h.Strings.With("TaskEditor_CopyCrNumberName", "Copy CR number {0}").With("TaskEditor_CopyTaskNumberName", "Copy task number {0}")
+            .With("Copy_Announcement", "Copied {0}");
+        var announced = Record(h.Workspace.Context);
+        using var editor = SubtaskCardEditorViewModel.ForCard(h.Workspace.Context, card);
+        var model = h.Store.SubtaskCards.Lookup(card).Value;
+
+        editor.CopyCrNumberName.Should().Be("Copy CR number CR-1067");
+        editor.CopyTaskNumberName.Should().Be("Copy task number 0042");
+        editor.IsMoreMenuEnabled.Should().BeTrue();
+        editor.CanCopyId.Should().BeTrue();
+        editor.CopyIdText.Should().Be(CopyIdFormatter.Apply(h.Store.CurrentWorkflow?.Defaults.CopyIdFormat, CopyIdValues.From(model)));
+
+        editor.AnnounceCopiedCommand.Execute("CR-1067");
+        announced.Should().Equal(new Announcement("Copied CR-1067", false));
+    }
+
+    [Fact]
+    public void A_new_subtask_card_has_no_copy_id_and_no_more_menu()
+    {
+        TaskId parent = default;
+        using var h = WorkspaceHarness.Create(async s => parent = await s.TaskAsync("Parent"));
+        using var editor = SubtaskCardEditorViewModel.ForNewCard(h.Workspace.Context, parent);
+
+        editor.IsMoreMenuEnabled.Should().BeFalse();
+        editor.CanCopyId.Should().BeFalse();
+        editor.CopyIdText.Should().BeEmpty();
+        editor.CopyCrNumberName.Should().BeEmpty("an unlinked parent has no CR number to copy");
+    }
 
     [Fact]
     public void The_board_task_chip_announces_the_copied_id()

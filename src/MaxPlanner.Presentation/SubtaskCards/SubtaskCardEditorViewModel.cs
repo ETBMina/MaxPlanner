@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Application.ReadModels;
+using MaxPlanner.Application.Settings;
 using MaxPlanner.Application.SubtaskCards;
 using MaxPlanner.Application.Workflow;
 using MaxPlanner.Domain.Common;
@@ -59,7 +60,7 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
         nameof(CreatedText), nameof(Caption), nameof(ParentTitle), nameof(ParentService), nameof(CrNumberText), nameof(TaskNumberText), nameof(SquadText),
         nameof(OwnerText), nameof(HasOwner), nameof(IsReadOnly), nameof(IsParentArchived), nameof(CanEditFields), nameof(CanSave), nameof(CanDelete), nameof(IsMoreMenuEnabled),
         nameof(IsFormStep), nameof(IsConflictReviewStep), nameof(IsReloadConfirmStep), nameof(HasValidationSummary), nameof(HasSaveError),
-        nameof(CanOpenParent),
+        nameof(CanOpenParent), nameof(CopyCrNumberName), nameof(CopyTaskNumberName), nameof(CopyIdText), nameof(CanCopyId),
     ];
 
     private readonly WorkflowSnapshot _workflow;
@@ -117,8 +118,8 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
     /// <summary>Settings › Integrations › Azure DevOps is on: More shows Create pull request… (design §5.11).</summary>
     public bool IsPullRequestAvailable => Context.IsAzureDevOpsEnabled;
 
-    /// <summary>The More button: enabled for a saved record while Delete… or Create pull request… can be used.</summary>
-    public bool IsMoreMenuEnabled => EditorControlRules.IsMoreMenuEnabled(IsNew, CanDelete, IsPullRequestAvailable);
+    /// <summary>The More button: enabled for a saved card, as in the task editor (Copy ID needs no write, so it also works read-only).</summary>
+    public bool IsMoreMenuEnabled => !IsNew;
 
     public SubtaskCardId? CreatedCardId { get; private set; }
 
@@ -150,6 +151,42 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
     public string CrNumberText => Parent?.Cr.CrNumber ?? string.Empty;
 
     public string TaskNumberText => Parent?.Cr.TaskNumber ?? string.Empty;
+
+    /// <summary>"Copy CR number RP-116": the info box copy icon's accessible name and tooltip (design §5.2, as §5.1).</summary>
+    public string CopyCrNumberName => CopyFeedbackRules.CanCopy(CrNumberText) ? Context.Strings.Format("TaskEditor_CopyCrNumberName", CrNumberText) : string.Empty;
+
+    public string CopyTaskNumberName => CopyFeedbackRules.CanCopy(TaskNumberText) ? Context.Strings.Format("TaskEditor_CopyTaskNumberName", TaskNumberText) : string.Empty;
+
+    /// <summary>More › Copy ID: the card's ID text from the Settings › Defaults format, as the Board copies it; empty for a new card.</summary>
+    public string CopyIdText => !IsNew && (Latest ?? _base) is { } card
+        ? CopyIdFormatter.Apply(Context.Store.CurrentWorkflow?.Defaults.CopyIdFormat, CopyIdValues.From(card))
+        : string.Empty;
+
+    public bool CanCopyId => CopyFeedbackRules.CanCopyId(IsNew, CopyIdText);
+
+    /// <summary>
+    /// What a More menu item runs here (design §5.2): the task editor's items minus the ones that cannot apply to a card
+    /// (<see cref="EditorMoreMenuRules.SubtaskCardExclusions"/>). Null for an item this editor does not wire.
+    /// </summary>
+    /// <param name="item">The menu item.</param>
+    /// <param name="setClipboard">Puts text on the clipboard; true when it took it (More › Copy ID).</param>
+    public EditorMoreAction? MoreActionFor(EditorMoreItem item, Func<string, bool> setClipboard) => item switch
+    {
+        EditorMoreItem.CopyId => new(new RelayCommand(() => CopyId(setClipboard)), () => CanCopyId),
+        EditorMoreItem.CreatePullRequest => new(RequestCreatePullRequestCommand),
+        EditorMoreItem.Delete => new(RequestDeleteCommand, () => CanDelete),
+        _ => null,
+    };
+
+    // More › Copy ID copies the card's configured Copy ID text, as the Board does, and announces it.
+    private void CopyId(Func<string, bool> setClipboard)
+    {
+        if (CanCopyId)
+        {
+            var text = CopyIdText;
+            ReportCopied(text, setClipboard(text));
+        }
+    }
 
     /// <summary>D15: "General" when the parent is unlinked or its CR has no squad.</summary>
     public string SquadText => Parent?.Cr.SquadName ?? Context.Strings.GetString("Squad_General");
@@ -315,6 +352,7 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
         }
 
         var mine = Capture();
+        var (startCleared, endCleared) = (_startCleared, _endCleared);
         Load(latest);
         IsLoading = true;
         if (keep.Contains(SubtitleKey))
@@ -336,6 +374,10 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
         {
             EndDate = DraftDates.ToPicker((DateOnly?)mine[EndKey]);
         }
+
+        // Load reset the explicit-clear marks; a kept date (or one equal to the saved value) keeps its B-04 intent.
+        _startCleared = DraftDates.KeepsClear(startCleared, keep.Contains(StartKey), (DateOnly?)mine[StartKey], latest.StartDate);
+        _endCleared = DraftDates.KeepsClear(endCleared, keep.Contains(EndKey), (DateOnly?)mine[EndKey], latest.EndDate);
 
         if (keep.Contains(NotesKey))
         {

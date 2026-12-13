@@ -337,18 +337,31 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
     public bool CanCopyId => CopyFeedbackRules.CanCopyId(IsNew, CopyIdText);
 
     /// <summary>
-    /// After a copy button put <paramref name="copiedText"/> on the clipboard (<paramref name="reachedClipboard"/>):
-    /// announces "Copied RP-116" and returns true, so the button shows its "Copied" hint; otherwise does nothing.
+    /// What a More menu item runs here (design §5.1); the menu itself comes from <see cref="EditorMoreMenuRules"/>.
+    /// Null for an item this editor does not wire.
     /// </summary>
-    public bool ReportCopied(string copiedText, bool reachedClipboard)
+    /// <param name="item">The menu item.</param>
+    /// <param name="setClipboard">Puts text on the clipboard; true when it took it (More › Copy ID).</param>
+    public EditorMoreAction? MoreActionFor(EditorMoreItem item, Func<string, bool> setClipboard) => item switch
     {
-        if (!CopyFeedbackRules.ShowsFeedback(copiedText, reachedClipboard))
-        {
-            return false;
-        }
+        EditorMoreItem.Copy => new(RequestCopyCommand),
+        EditorMoreItem.CopyId => new(new RelayCommand(() => CopyId(setClipboard)), () => CanCopyId),
+        EditorMoreItem.Archive => new(ArchiveCommand, () => CanArchive),
+        EditorMoreItem.Restore => new(RestoreCommand, () => CanRestore),
+        EditorMoreItem.AddSubtaskCard => new(RequestAddSubtaskCardCommand, () => CanAddSubtaskCard),
+        EditorMoreItem.CreatePullRequest => new(RequestCreatePullRequestCommand),
+        EditorMoreItem.Delete => new(RequestDeleteCommand),
+        _ => null,
+    };
 
-        Context.Announce(Context.Strings.Format("Copy_Announcement", copiedText));
-        return true;
+    // More › Copy ID copies the configured Copy ID text, like the Board and Grid menus, and announces it.
+    private void CopyId(Func<string, bool> setClipboard)
+    {
+        if (CanCopyId)
+        {
+            var text = CopyIdText;
+            ReportCopied(text, setClipboard(text));
+        }
     }
 
     /// <summary>"Checklist (2 of 4 items done)", or "Checklist" while it is empty.</summary>
@@ -503,6 +516,7 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
         var mineTokens = (Designer.Tokens.ToList(), Developer.Tokens.ToList(), Tags.Tokens.ToList());
         var mineChecklist = _checklist.Select(i => (i.Id, i.Text, i.IsCompleted, i.IsNew)).ToList();
         _ = CustomFields.TryBuild(latest.CustomValues, out var mineCustom);
+        var (startCleared, endCleared) = (_startCleared, _endCleared);
         Load(latest);
         IsLoading = true;
         if (keep.Contains("Title"))
@@ -549,6 +563,10 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
         {
             EndDate = ToPicker(mine.End);
         }
+
+        // Load reset the explicit-clear marks; a kept date (or one equal to the saved value) keeps its B-04 intent.
+        _startCleared = DraftDates.KeepsClear(startCleared, keep.Contains("StartDate"), mine.Start, latest.StartDate);
+        _endCleared = DraftDates.KeepsClear(endCleared, keep.Contains("EndDate"), mine.End, latest.EndDate);
 
         if (keep.Contains("Notes"))
         {

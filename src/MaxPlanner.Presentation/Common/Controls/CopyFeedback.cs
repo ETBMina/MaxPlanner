@@ -18,7 +18,9 @@ public static class CopyFeedback
     private static readonly ConditionalWeakTable<FrameworkElement, HintState> States = new();
 
     /// <summary>Shows the hint at <paramref name="anchor"/>; a repeated copy restarts the timer.</summary>
-    public static void Show(FrameworkElement anchor)
+    /// <param name="anchor">The copy button.</param>
+    /// <param name="closed">Runs once the hint closes by itself (the latest call's callback wins).</param>
+    public static void Show(FrameworkElement anchor, Action? closed = null)
     {
         ArgumentNullException.ThrowIfNull(anchor);
         if (!States.TryGetValue(anchor, out var state))
@@ -30,6 +32,7 @@ public static class CopyFeedback
             States.Add(anchor, state);
         }
 
+        state.Closed = closed;
         state.Tip.Content = ResourceStrings.Shared.GetString("Copy_Hint");
         ToolTipService.SetToolTip(anchor, state.Tip);
         state.Tip.IsOpen = true;
@@ -52,6 +55,7 @@ public static class CopyFeedback
         }
 
         States.Remove(anchor);
+        state.Closed?.Invoke();
     }
 
     private sealed class HintState(object? original, DispatcherQueueTimer timer)
@@ -61,5 +65,7 @@ public static class CopyFeedback
         public DispatcherQueueTimer Timer { get; } = timer;
 
         public ToolTip Tip { get; } = new() { Placement = PlacementMode.Top };
+
+        public Action? Closed { get; set; }
     }
 }

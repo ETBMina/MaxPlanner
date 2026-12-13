@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Globalization;
+using System.Reactive.Concurrency;
 using System.Reactive.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -186,6 +187,11 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
     private readonly Func<string, bool> _copyText;
     private Dictionary<PriorityId, PriorityLevel> _priorityLevels = [];
 
+    // The search the buckets were last filtered with: a different one returns each bucket to its top.
+    private string _appliedSearch;
+    private int _movesInProgress;
+    private bool _isDisposed;
+
     /// <param name="copyText">Puts text on the clipboard and says whether it took it; tests pass a recorder.</param>
     public BoardPageViewModel(WorkspaceContext context, Func<string, bool>? copyText = null)
     {
@@ -195,6 +201,7 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
         Buckets = new ReadOnlyObservableCollection<BoardBucketViewModel>(_buckets);
         Filters = context.TaskFilters;
         Filters.Changed += OnFiltersChanged;
+        _appliedSearch = Filters.SearchText;
         _workflowSubscription = context.Store.Workflow.ObserveOn(context.UiScheduler).Subscribe(OnWorkflow);
 
         // Hidden cards change the "4 of 6" totals without touching the visible lists (B-07 counts).
@@ -203,6 +210,19 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
 
     /// <summary>Raised after a move, so the view focuses the moved card in its new position (design §7.7).</summary>
     public event EventHandler<BoardFocusRequest>? FocusRequested;
+
+    /// <summary>
+    /// Raised on the UI thread once the buckets show the cards of a changed search, so the view returns every bucket list
+    /// to its top (<see cref="BoardScrollRules.ResetsBucketScroll"/>). Committed data changes never raise it (ADR 0010).
+    /// </summary>
+    public event EventHandler? BucketScrollResetRequested;
+
+    /// <summary>
+    /// True from the start of a move until its focus request was raised (raises PropertyChanged when it changes). Meanwhile
+    /// the view keeps the Board's horizontal scroll, except to bring the moved card into view
+    /// (<see cref="BoardScrollRules.HoldsHorizontalScroll"/>).
+    /// </summary>
+    public bool IsMoveInProgress => _movesInProgress > 0;
 
     public ReadOnlyObservableCollection<BoardBucketViewModel> Buckets { get; }
 
@@ -378,6 +398,7 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
 
     public void Dispose()
     {
+        _isDisposed = true;
         Filters.Changed -= OnFiltersChanged;
         _context.PropertyChanged -= OnContextPropertyChanged;
         _commits.Dispose();
@@ -425,11 +446,33 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
             bucket.SetFilter(filter, IsFiltered);
         }
 
+        if (BoardScrollRules.ResetsBucketScroll(_appliedSearch, Filters.SearchText))
+        {
+            _appliedSearch = Filters.SearchText;
+            RequestBucketScrollReset();
+        }
+
         OnPropertyChanged(nameof(SearchText));
         OnPropertyChanged(nameof(IsFiltered));
         OnPropertyChanged(nameof(CanReorder));
         UpdateState();
     }
+
+    /// <summary>
+    /// A bucket applies a new filter on the store scheduler and binds the result on the UI thread. Both schedulers run
+    /// work in submission order, so a marker queued on the store scheduler after the filters and then on the UI thread
+    /// arrives after every bucket bound its filtered cards (the same ordering <see cref="ProjectionView{TModel, TKey, TViewModel}"/>
+    /// uses for its Initialized marker). Scrolling to the top before then would be undone when the cards arrive, because
+    /// a list keeps its first visible card in view as cards are inserted above it.
+    /// </summary>
+    private void RequestBucketScrollReset() =>
+        _context.Store.Scheduler.Schedule(() => _context.UiScheduler.Schedule(() =>
+        {
+            if (!_isDisposed)
+            {
+                BucketScrollResetRequested?.Invoke(this, EventArgs.Empty);
+            }
+        }));
 
     /// <summary>
     /// Places the card before the card now at <paramref name="index"/> of the destination's visible list
@@ -462,6 +505,27 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
     /// Failed, and the failure is announced (B-07, design §4.2, §8.3).
     /// </summary>
     private async Task<bool> MoveAsync(BoardCardViewModel card, BoardBucketViewModel target, BoardPlacement placement)
+    {
+        // Design §7.7: the view keeps the Board's horizontal scroll until the moved card has been focused.
+        if (_movesInProgress++ == 0)
+        {
+            OnPropertyChanged(nameof(IsMoveInProgress));
+        }
+
+        try
+        {
+            return await RunMoveAsync(card, target, placement).ConfigureAwait(true);
+        }
+        finally
+        {
+            if (--_movesInProgress == 0)
+            {
+                OnPropertyChanged(nameof(IsMoveInProgress));
+            }
+        }
+    }
+
+    private async Task<bool> RunMoveAsync(BoardCardViewModel card, BoardBucketViewModel target, BoardPlacement placement)
     {
         var source = BucketOf(card);
         var model = card.Model;

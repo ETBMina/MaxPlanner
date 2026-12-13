@@ -28,10 +28,6 @@
             The template keeps the empty title's bottom margin, so it is zeroed here to leave no gap at the top.
         -->
         <Thickness x:Key="ContentDialogTitleMargin">0</Thickness>
-        <Style x:Key="CopyNumberButtonStyle" BasedOn="{StaticResource SubtleButtonStyle}" TargetType="Button">
-            <Setter Property="Padding" Value="5" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
         <Style x:Key="ChecklistActionButtonStyle" BasedOn="{StaticResource SubtleButtonStyle}" TargetType="Button">
             <Setter Property="Padding" Value="6" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -80,52 +76,8 @@
                         IsEnabled="{x:Bind common:BindFunctions.Not(ViewModel.IsNew), Mode=OneWay}">
                         <FontIcon FontSize="{StaticResource BodyIconSize}" Glyph="&#xE712;" />
                         <Button.Flyout>
-                            <MenuFlyout Opening="OnMoreMenuOpening" Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem x:Uid="TaskEditor_MoreCopy" AutomationProperties.AutomationId="TaskEditor_MoreCopyItem" Command="{x:Bind ViewModel.RequestCopyCommand}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE8C8;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem x:Name="CopyIdItem" x:Uid="TaskEditor_MoreCopyId" AutomationProperties.AutomationId="TaskEditor_MoreCopyIdItem" Click="OnCopyIdClick">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE8C8;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem
-                                    x:Uid="TaskEditor_MoreArchive"
-                                    AutomationProperties.AutomationId="TaskEditor_MoreArchiveItem"
-                                    Command="{x:Bind ViewModel.ArchiveCommand}"
-                                    IsEnabled="{x:Bind ViewModel.CanArchive, Mode=OneWay}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE7B8;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem
-                                    x:Uid="TaskEditor_MoreRestore"
-                                    AutomationProperties.AutomationId="TaskEditor_MoreRestoreItem"
-                                    Command="{x:Bind ViewModel.RestoreCommand}"
-                                    IsEnabled="{x:Bind ViewModel.CanRestore, Mode=OneWay}" />
-                                <MenuFlyoutItem
-                                    x:Uid="TaskEditor_MoreAddSubtaskCard"
-                                    AutomationProperties.AutomationId="TaskEditor_MoreAddSubtaskCardItem"
-                                    Command="{x:Bind ViewModel.RequestAddSubtaskCardCommand}"
-                                    IsEnabled="{x:Bind ViewModel.CanAddSubtaskCard, Mode=OneWay}" />
-                                <MenuFlyoutItem
-                                    x:Uid="TaskEditor_MoreCreatePullRequest"
-                                    AutomationProperties.AutomationId="TaskEditor_MoreCreatePullRequestItem"
-                                    Command="{x:Bind ViewModel.RequestCreatePullRequestCommand}"
-                                    Visibility="{x:Bind ViewModel.IsPullRequestAvailable, Mode=OneTime}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xF003;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Uid="TaskEditor_MoreDelete" AutomationProperties.AutomationId="TaskEditor_MoreDeleteItem" Command="{x:Bind ViewModel.RequestDeleteCommand}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE74D;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                            </MenuFlyout>
+                            <!-- Built from the shared definition (EditorMoreMenuRules) in code-behind. -->
+                            <MenuFlyout x:Name="MoreFlyout" Placement="BottomEdgeAlignedRight" />
                         </Button.Flyout>
                     </Button>
                     <!-- Close goes through Closing, so a dirty draft asks first exactly as Cancel and Esc do (design §5.8). -->
@@ -228,8 +180,8 @@
 
                     <!--
                         Info box: the CR and what the task inherits from it (B-02.3, T-13), then when the task was created.
-                        Four columns, two at the narrow width (ApplyLayout). The copy buttons copy the plain number and show on
-                        hover or keyboard focus.
+                        Four columns, two at the narrow width (ApplyLayout). The copy icons (CopyNumberButton) copy the plain
+                        number and show on hover or keyboard focus.
                     -->
                     <Border AutomationProperties.AutomationId="TaskEditor_FactsStrip" Style="{StaticResource EditorInfoBoxStyle}">
                         <dialogs:EditorFactsPanel x:Name="FactsPanel">
@@ -237,12 +189,7 @@
                                 <TextBlock x:Uid="TaskEditor_CrNumberLabel" Style="{StaticResource EditorFactLabelTextStyle}" />
                                 <StackPanel
                                     Background="Transparent"
-                                    GotFocus="OnRevealFocusChanged"
-                                    LostFocus="OnRevealFocusChanged"
                                     Orientation="Horizontal"
-                                    PointerCanceled="OnRevealPointerExited"
-                                    PointerEntered="OnRevealPointerEntered"
-                                    PointerExited="OnRevealPointerExited"
                                     Spacing="2"
                                     Visibility="{x:Bind common:BindFunctions.Visible(ViewModel.CanCopyCrNumber), Mode=OneWay}">
                                     <!-- Design §5.1: the CR number link opens the CR, where inherited values are edited (B-02.4). -->
@@ -263,16 +210,12 @@
                                         Style="{StaticResource EditorFactValueTextStyle}"
                                         Text="{x:Bind ViewModel.PendingCrNumber, Mode=OneWay}"
                                         Visibility="{x:Bind common:BindFunctions.Visible(ViewModel.HasPendingLink), Mode=OneWay}" />
-                                    <Button
+                                    <controls:CopyNumberButton
                                         AutomationProperties.AutomationId="TaskEditor_CopyCrNumberButton"
                                         AutomationProperties.Name="{x:Bind ViewModel.CopyCrNumberName, Mode=OneWay}"
-                                        Click="OnCopyCrNumberClick"
-                                        Opacity="0"
-                                        Style="{StaticResource CopyNumberButtonStyle}"
-                                        Tag="Reveal"
-                                        ToolTipService.ToolTip="{x:Bind ViewModel.CopyCrNumberName, Mode=OneWay}">
-                                        <FontIcon FontSize="{StaticResource CaptionIconSize}" Glyph="&#xE8C8;" />
-                                    </Button>
+                                        CopiedCommand="{x:Bind ViewModel.AnnounceCopiedCommand}"
+                                        Text="{x:Bind ViewModel.CrNumberToCopy, Mode=OneWay}"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.CopyCrNumberName, Mode=OneWay}" />
                                 </StackPanel>
                                 <!-- No Unlink and no Change exist (B-03.7); a pending link can still be replaced before Save. -->
                                 <Button
@@ -294,12 +237,7 @@
                                 <TextBlock x:Uid="TaskEditor_TaskNumberLabel" Style="{StaticResource EditorFactLabelTextStyle}" />
                                 <StackPanel
                                     Background="Transparent"
-                                    GotFocus="OnRevealFocusChanged"
-                                    LostFocus="OnRevealFocusChanged"
                                     Orientation="Horizontal"
-                                    PointerCanceled="OnRevealPointerExited"
-                                    PointerEntered="OnRevealPointerEntered"
-                                    PointerExited="OnRevealPointerExited"
                                     Spacing="2">
                                     <controls:FactValue
                                         VerticalAlignment="Center"
@@ -307,17 +245,12 @@
                                         LabelUid="TaskEditor_TaskNumberLabel"
                                         Value="{x:Bind ViewModel.TaskNumberText, Mode=OneWay}"
                                         ValueStyle="{StaticResource EditorFactValueTextStyle}" />
-                                    <Button
+                                    <controls:CopyNumberButton
                                         AutomationProperties.AutomationId="TaskEditor_CopyTaskNumberButton"
                                         AutomationProperties.Name="{x:Bind ViewModel.CopyTaskNumberName, Mode=OneWay}"
-                                        Click="OnCopyTaskNumberClick"
-                                        Opacity="0"
-                                        Style="{StaticResource CopyNumberButtonStyle}"
-                                        Tag="Reveal"
-                                        ToolTipService.ToolTip="{x:Bind ViewModel.CopyTaskNumberName, Mode=OneWay}"
-                                        Visibility="{x:Bind common:BindFunctions.Visible(ViewModel.CanCopyTaskNumber), Mode=OneWay}">
-                                        <FontIcon FontSize="{StaticResource CaptionIconSize}" Glyph="&#xE8C8;" />
-                                    </Button>
+                                        CopiedCommand="{x:Bind ViewModel.AnnounceCopiedCommand}"
+                                        Text="{x:Bind ViewModel.TaskNumberToCopy, Mode=OneWay}"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.CopyTaskNumberName, Mode=OneWay}" />
                                 </StackPanel>
                             </StackPanel>
 
