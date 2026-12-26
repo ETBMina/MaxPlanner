@@ -29,6 +29,20 @@ public static partial class ExternalImportPlanner
             }).ToHashSet(StringComparer.Ordinal);
             var done = Boolean(row, columns, ExternalField.Done, Entity, displayKey);
             var completedOn = Date(row, columns, ExternalField.CompletedOn, Entity, displayKey, supplied);
+            if (done is null && completedOn is not null)
+            {
+                // A completion day alone means the review is done.
+                done = true;
+                supplied.Add("IsDone");
+            }
+
+            var comments = Text(row, columns, ExternalField.Notes);
+            if (comments is null && row.Body is { } body)
+            {
+                comments = body;
+                supplied.Add("Comments");
+            }
+
             var developer = Value(LookupKind.Person, Text(row, columns, ExternalField.Developer), Entity, displayKey);
             var created = Created(row, columns, Entity, displayKey);
             return new TransferReview
@@ -39,8 +53,8 @@ public static partial class ExternalImportPlanner
                 TaskNumberText = Text(row, columns, ExternalField.TaskNumber),
                 Services = List(Cell(row, columns, ExternalField.Service)),
                 DeveloperId = developer,
-                Comments = Text(row, columns, ExternalField.Notes) ?? row.Body,
-                IsDone = done ?? completedOn is not null,
+                Comments = comments,
+                IsDone = done,
                 CompletedOn = completedOn,
                 CreatedAtUtc = created,
                 UpdatedAtUtc = UpdatedFor(created),

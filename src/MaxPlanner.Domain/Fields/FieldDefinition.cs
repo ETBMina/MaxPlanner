@@ -148,6 +148,9 @@ public sealed record FieldDefinition
     /// <summary>The <see cref="DomainError.Field"/> name for this field, e.g. <c>Custom:risk</c>.</summary>
     public string ErrorField => $"Custom:{Key.Normalized}";
 
+    /// <summary>A violation by a value of this field, with the label a message shows for it.</summary>
+    public DomainError Error(string code, long? limit = null) => new(code, ErrorField, limit) { FieldLabel = Label.Display };
+
     public static DomainResult<FieldDefinition> Create(
         FieldId id,
         FieldKey key,
@@ -188,7 +191,7 @@ public sealed record FieldDefinition
         };
 
         return defaultValue is not null && CustomFieldPolicy.ValidateValue(definition, defaultValue) is { } invalid
-            ? DomainResult.Failure<FieldDefinition>(invalid with { Field = "DefaultValue" })
+            ? DomainResult.Failure<FieldDefinition>(invalid with { Field = "DefaultValue", FieldLabel = null })
             : DomainResult.Success(definition);
     }
 

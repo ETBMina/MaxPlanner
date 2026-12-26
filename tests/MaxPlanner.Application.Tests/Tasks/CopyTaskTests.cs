@@ -4,8 +4,10 @@ using MaxPlanner.Application.Common;
 using MaxPlanner.Application.SubtaskCards;
 using MaxPlanner.Application.Tasks;
 using MaxPlanner.Domain.Common;
+using MaxPlanner.Domain.Fields;
 using MaxPlanner.Domain.Identifiers;
 using MaxPlanner.Domain.Policies;
+using MaxPlanner.Domain.Tasks;
 using MaxPlanner.Domain.Values;
 using static MaxPlanner.Application.Tests.TestWorkspace;
 
@@ -132,6 +134,70 @@ public sealed class CopyTaskTests
 
         Failed<TaskId, ValidationFailedError>(result).Errors.Single().Should().Be(new DomainError(DomainErrorCodes.Required, "Title"));
     }
+
+    [Fact]
+    [Trait("Req", "B-11")]
+    public async Task Required_custom_fields_are_filled_from_the_source_then_the_default_and_optional_ones_are_not_copied()
+    {
+        var source = await _workspace.AddTaskAsync("Source");
+        var fromSource = TextField("risk", isRequired: true, defaultValue: "Default risk");
+        var fromDefault = TextField("team", isRequired: true, defaultValue: "Default team");
+        var optional = TextField("note", isRequired: false, defaultValue: "Default note");
+        var removed = TextField("old", isRequired: true).Deactivate();
+        _workspace.Data.Workflow = SeedWorkflow with { Fields = [fromSource, fromDefault, optional, removed] };
+        SetValues(source, (fromSource, "Source risk"), (fromDefault, " "), (optional, "Source note"), (removed, "Source old"));
+        var copyId = new TaskId(Guid.NewGuid());
+
+        Succeeded(await Copy(source, copyId, "Copy"));
+
+        _workspace.Task(copyId).CustomValues.Should().BeEquivalentTo(new Dictionary<FieldId, CustomValue>
+        {
+            [fromSource.Id] = new TextCustomValue("Source risk"),
+            [fromDefault.Id] = new TextCustomValue("Default team"),
+        });
+    }
+
+    [Fact]
+    [Trait("Req", "B-11")]
+    public async Task Copying_custom_values_still_copies_all_and_fills_a_required_field_the_source_lacks()
+    {
+        var source = await _workspace.AddTaskAsync("Source");
+        var required = TextField("team", isRequired: true, defaultValue: "Default team");
+        var optional = TextField("note", isRequired: false);
+        _workspace.Data.Workflow = SeedWorkflow with { Fields = [required, optional] };
+        SetValues(source, (optional, "Source note"));
+        var copyId = new TaskId(Guid.NewGuid());
+
+        Succeeded(await Copy(source, copyId, "Copy", options: new CopyOptions { CopyCustomValues = true }));
+
+        _workspace.Task(copyId).CustomValues.Should().BeEquivalentTo(new Dictionary<FieldId, CustomValue>
+        {
+            [required.Id] = new TextCustomValue("Default team"),
+            [optional.Id] = new TextCustomValue("Source note"),
+        });
+    }
+
+    [Fact]
+    [Trait("Req", "B-11")]
+    public async Task A_required_custom_field_without_a_source_value_or_default_fails_with_the_fields_label()
+    {
+        var source = await _workspace.AddTaskAsync("Source");
+        _workspace.Data.Workflow = SeedWorkflow with { Fields = [TextField("risk", isRequired: true)] };
+
+        var result = await Copy(source, new TaskId(Guid.NewGuid()), "Copy");
+
+        Failed<TaskId, ValidationFailedError>(result).Errors.Should().Equal(new DomainError(DomainErrorCodes.Required, "Custom:risk") { FieldLabel = "Label of risk" });
+    }
+
+    private static FieldDefinition TextField(string key, bool isRequired, string? defaultValue = null) =>
+        FieldDefinition.Create(new FieldId(Guid.NewGuid()), FieldKey.Create(key).Value, FieldTarget.Task, LookupName.Create("Label of " + key).Value,
+            FieldKind.Text, isRequired, defaultValue is null ? null : new TextCustomValue(defaultValue), 0, []).Value;
+
+    private void SetValues(TaskId task, params (FieldDefinition Field, string Value)[] values) => _workspace.Arrange(
+        t => t.UpdateContent(
+            new TaskContent(t.OwnTitle, t.Service, t.DesignerId, t.DeveloperId, t.TagIds, t.Notes, values.ToDictionary(v => v.Field.Id, v => (CustomValue)new TextCustomValue(v.Value))),
+            _workspace.Time.GetUtcNow()).Value,
+        task);
 
     private Task<AppResult<CommandOutcome<TaskId>>> Copy(
         TaskId source,

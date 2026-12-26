@@ -1,7 +1,11 @@
 namespace MaxPlanner.Domain.Common;
 
 /// <summary>A rule violation. <see cref="Field"/> names the offending input when there is one.</summary>
-public sealed record DomainError(string Code, string? Field = null, long? Limit = null);
+public sealed record DomainError(string Code, string? Field = null, long? Limit = null)
+{
+    /// <summary>The display label when <see cref="Field"/> is a user-defined custom field, which has no fixed resource text.</summary>
+    public string? FieldLabel { get; init; }
+}
 
 /// <summary>Either a value or the first rule it violated. Domain rules never throw for invalid input.</summary>
 public readonly struct DomainResult<T>

@@ -44,6 +44,9 @@ public static class ImportEntity
     public const string Link = "link";
     public const string Review = "review";
     public const string GeneralTodo = "generalTodo";
+
+    /// <summary>An item of a task's checklist; used in findings only, items are counted with their task.</summary>
+    public const string ChecklistItem = "checklistItem";
 }
 
 /// <summary>Stable finding codes; Presentation shows <c>Import_Finding_{Code}</c>.</summary>
@@ -152,6 +155,15 @@ public static class ImportFindingCodes
 
     /// <summary>A record has a checklist both in its Markdown body and in a mapped Checklist items column.</summary>
     public const string ChecklistConflict = "checklist-conflict";
+
+    /// <summary>A checklist item was deleted or popped out in the app and is not re-created (B-05); the detail is its text.</summary>
+    public const string ChecklistItemDeleted = "checklist-item-deleted";
+
+    /// <summary>Two tasks of the source have a checklist item with the same ID; the detail is the second one's text.</summary>
+    public const string ChecklistItemDuplicate = "checklist-item-duplicate";
+
+    /// <summary>A checklist item's ID belongs to an item of another task; the item is not imported; the detail is its text.</summary>
+    public const string ChecklistItemTaken = "checklist-item-taken";
 
     /// <summary>A custom field an external source creates matches an existing field that is turned off; the detail is its key.</summary>
     public const string FieldInactive = "field-inactive";

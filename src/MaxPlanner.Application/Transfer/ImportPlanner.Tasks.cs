@@ -1,3 +1,4 @@
+using MaxPlanner.Application.Transfer.External;
 using MaxPlanner.Domain.ChangeRequests;
 using MaxPlanner.Domain.Common;
 using MaxPlanner.Domain.Fields;
@@ -188,10 +189,12 @@ public static partial class ImportPlanner
             }
 
             var service = Supplied(s, nameof(source.Service)) ? Check(ServiceText.CreateOptional(source.Service), errors) : existing?.Service;
-            var status = Supplied(s, nameof(source.StatusId)) || existing is null
+
+            // The defaults are for new records: a blank status or priority leaves an existing record's value unchanged.
+            var status = existing is null || (source.StatusId is not null && Supplied(s, nameof(source.StatusId)))
                 ? Resolve(source.StatusId ?? _defaults.DefaultTaskStatusId.Value, _taskStatuses, t => t.Id.Value, "StatusId", errors)
                 : _taskStatuses.FirstOrDefault(t => t.Id == existing.StatusId);
-            var priority = Supplied(s, nameof(source.PriorityId)) || existing is null
+            var priority = existing is null || (source.PriorityId is not null && Supplied(s, nameof(source.PriorityId)))
                 ? Resolve(source.PriorityId ?? _defaults.DefaultPriorityId.Value, _priorities, p => p.Id.Value, "PriorityId", errors)
                 : _priorities.FirstOrDefault(p => p.Id == existing.PriorityId);
             var designer = PlannedPerson(source.DesignerId, nameof(source.DesignerId), source.DesignerIds, nameof(source.DesignerIds), existing?.DesignerId);
@@ -205,7 +208,7 @@ public static partial class ImportPlanner
             var archived = Supplied(s, nameof(source.IsArchived)) ? source.IsArchived ?? false : existing?.IsArchived ?? false;
             var custom = PlannedCustomValues(s, source.CustomValues, existing?.CustomValues, FieldTarget.Task, errors);
             RequireCustomFields(FieldTarget.Task, custom, errors);
-            var checklist = Supplied(s, nameof(source.ChecklistItems)) ? Checklist(source.ChecklistItems, errors) : existing?.ChecklistItems.ToList() ?? [];
+            var checklist = Supplied(s, nameof(source.ChecklistItems)) ? Checklist(source.ChecklistItems, existing, errors) : existing?.ChecklistItems.ToList() ?? [];
             if (errors.Count > 0 || status is null || priority is null)
             {
                 Errors(Entity, key, errors.Count > 0 ? errors : [new DomainError(DomainErrorCodes.Required, "StatusId")]);
@@ -276,8 +279,19 @@ public static partial class ImportPlanner
             }
         }
 
-        private static List<ChecklistItem> Checklist(IReadOnlyList<TransferChecklistItem>? items, List<DomainError> errors)
+        /// <summary>
+        /// The supplied checklist. An item the task does not have yet must have an unused ID: a deleted or popped-out item is
+        /// not re-created (B-05), and an ID of another task's item is not taken over. Either one is reported and left out.
+        /// The app's own formats carry the item IDs; an external source's items are first matched to the stored ones.
+        /// </summary>
+        private List<ChecklistItem> Checklist(IReadOnlyList<TransferChecklistItem>? items, TaskItem? existing, List<DomainError> errors)
         {
+            if (context.SourceNamespace is not null && items is not null && existing is not null)
+            {
+                items = ExternalChecklistIdentity.Match(items, existing.ChecklistItems);
+            }
+
+            var own = existing?.ChecklistItems.Select(i => i.Id.Value).ToHashSet() ?? [];
             var result = new List<ChecklistItem>();
             var ids = new HashSet<Guid>();
             foreach (var item in items ?? [])
@@ -285,6 +299,12 @@ public static partial class ImportPlanner
                 if (!ids.Add(item.Id))
                 {
                     errors.Add(new DomainError(DomainErrorCodes.InvalidStoredValue, "ChecklistItems"));
+                    continue;
+                }
+
+                if (!own.Contains(item.Id) && UnavailableItem(item.Id) is var (severity, code))
+                {
+                    Add(severity, ImportEntity.ChecklistItem, item.Id.ToString(), code, detail: item.Text);
                     continue;
                 }
 
@@ -299,6 +319,16 @@ public static partial class ImportPlanner
             }
 
             return result;
+        }
+
+        /// <summary>Why a new checklist item cannot have this ID, or null when it can; the ID is then taken by this import.</summary>
+        private (ImportSeverity Severity, string Code)? UnavailableItem(Guid id)
+        {
+            _storedItemIds ??= _snapshot.Tasks.SelectMany(t => t.ChecklistItems).Select(i => i.Id.Value).ToHashSet();
+            return context.DeletedIds.Contains(id) ? (ImportSeverity.Conflict, ImportFindingCodes.ChecklistItemDeleted)
+                : _storedItemIds.Contains(id) ? (ImportSeverity.Conflict, ImportFindingCodes.ChecklistItemTaken)
+                : !_plannedItemIds.Add(id) ? (ImportSeverity.Error, ImportFindingCodes.ChecklistItemDuplicate)
+                : null;
         }
 
         private static bool SameTask(TaskItem existing, TaskItem merged) =>

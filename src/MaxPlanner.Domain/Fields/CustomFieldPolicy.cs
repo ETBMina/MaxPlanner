@@ -30,7 +30,7 @@ public static class CustomFieldPolicy
             {
                 if (definition.IsRequired)
                 {
-                    errors.Add(new DomainError(DomainErrorCodes.Required, definition.ErrorField));
+                    errors.Add(definition.Error(DomainErrorCodes.Required));
                 }
 
                 continue;
@@ -56,17 +56,17 @@ public static class CustomFieldPolicy
 
         if (value.Kind != definition.Kind)
         {
-            return new DomainError(DomainErrorCodes.CustomValueKindMismatch, definition.ErrorField);
+            return definition.Error(DomainErrorCodes.CustomValueKindMismatch);
         }
 
         return value switch
         {
             TextCustomValue text when text.Value.Length > DomainLimits.CustomText =>
-                new DomainError(DomainErrorCodes.TooLong, definition.ErrorField, DomainLimits.CustomText),
+                definition.Error(DomainErrorCodes.TooLong, DomainLimits.CustomText),
             MultilineTextCustomValue text when text.Value.Length > DomainLimits.LongText =>
-                new DomainError(DomainErrorCodes.TooLong, definition.ErrorField, DomainLimits.LongText),
+                definition.Error(DomainErrorCodes.TooLong, DomainLimits.LongText),
             LookupCustomValue lookup when definition.Options.All(o => o.Id != lookup.OptionId) =>
-                new DomainError(DomainErrorCodes.UnknownLookupOption, definition.ErrorField),
+                definition.Error(DomainErrorCodes.UnknownLookupOption),
             _ => null,
         };
     }

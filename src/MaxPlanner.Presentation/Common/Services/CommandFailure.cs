@@ -55,7 +55,12 @@ public static class CommandErrorText
     {
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(strings);
-        var field = strings.GetString("Field_" + (error.Field ?? "Value"));
+        var field = error switch
+        {
+            { FieldLabel: { } label } => label,
+            { Field: { } custom } when custom.StartsWith("Custom:", StringComparison.Ordinal) => strings.GetString("Field_CustomFields"),
+            _ => strings.GetString("Field_" + (error.Field ?? "Value")),
+        };
         return error.Code switch
         {
             DomainErrorCodes.Required => strings.Format("Error_Required", field),

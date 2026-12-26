@@ -71,6 +71,9 @@ public interface ITaskStore
     /// <summary>The task with its checklist items and its CR link (from the link table), or null.</summary>
     TaskItem? Find(TaskId id);
 
+    /// <summary>Whether any task has a checklist item with this ID; item IDs are unique across tasks.</summary>
+    bool ChecklistItemExists(ChecklistItemId id);
+
     /// <summary>Inserts the task and its checklist items. The CR link is inserted separately through <see cref="ILinkStore"/>.</summary>
     void Insert(TaskItem task);
 

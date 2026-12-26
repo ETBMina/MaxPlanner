@@ -31,6 +31,13 @@ internal sealed class SqliteTaskStore(SqliteWriteTransaction tx) : ITaskStore
         return task;
     }
 
+    public bool ChecklistItemExists(ChecklistItemId id)
+    {
+        using var command = tx.Command("SELECT 1 FROM checklist_items WHERE id = $id;");
+        command.Add("$id", id.Value);
+        return command.ExecuteScalar() is not null;
+    }
+
     public IReadOnlyList<TaskItem> ListAll()
     {
         var tasks = tx.Loader.LoadTasks();

@@ -72,7 +72,7 @@ public sealed class CreateTaskTests
         Failed<TaskId, ValidationFailedError>(result).Errors.Should().BeEquivalentTo([
             new DomainError(DomainErrorCodes.UnknownReference, "Designer"),
             new DomainError(DomainErrorCodes.UnknownReference, "Tags"),
-            new DomainError(DomainErrorCodes.Required, "Custom:ticket"),
+            new DomainError(DomainErrorCodes.Required, "Custom:ticket") { FieldLabel = "Ticket" },
         ]);
         _workspace.Data.Tasks.Should().BeEmpty();
     }

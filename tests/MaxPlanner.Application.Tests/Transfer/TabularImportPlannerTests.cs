@@ -1,7 +1,11 @@
 using AwesomeAssertions;
 using MaxPlanner.Application.Abstractions;
+using MaxPlanner.Application.Common;
+using MaxPlanner.Application.SubtaskCards;
+using MaxPlanner.Application.Tasks;
 using MaxPlanner.Application.Transfer;
 using MaxPlanner.Domain.Identifiers;
+using MaxPlanner.Domain.Values;
 using static MaxPlanner.Application.Tests.TestWorkspace;
 
 namespace MaxPlanner.Application.Tests.Transfer;
@@ -93,6 +97,80 @@ public sealed class TabularImportPlannerTests
             new ImportFinding(ImportSeverity.Conflict, ImportEntity.Task, task.Value.ToString(), ImportFindingCodes.UnlinkRefused, "ChangeRequestId"));
         plan.Counts[ImportEntity.Task].Should().Be(new ImportEntityCounts(0, 0, 0, 1, 0));
         (plan.Tasks.Count, plan.Links.Count).Should().Be((0, 0));
+    }
+
+    [Fact]
+    public async Task A_merged_task_with_a_blank_status_and_priority_keeps_its_values()
+    {
+        var task = await _workspace.AddTaskAsync(status: InProgress);
+        Succeeded(await new UpdateTask(_workspace.Coordinator).ExecuteAsync(
+            new UpdateTaskCommand(OperationId.New(), task, 1, Draft(), InProgress.Id, High.Id, DateIntent.Unchanged, DateIntent.Unchanged, []), TestContext.Current.CancellationToken));
+        var rank = _workspace.Task(task).Rank;
+        var document = new TransferDocument
+        {
+            Tasks = [new TransferTask { Id = task.Value, Notes = "Merged", SuppliedFields = Columns("Id", "Notes", "StatusId", "PriorityId") }],
+        };
+
+        var plan = Plan(document);
+
+        plan.Findings.Should().BeEmpty();
+        var record = plan.Tasks.Should().ContainSingle().Subject.Record;
+        (record.StatusId, record.PriorityId, record.Rank).Should().Be((InProgress.Id, High.Id, rank), "a default is for new records only");
+    }
+
+    [Fact]
+    public async Task A_merged_subtask_card_with_a_blank_status_keeps_its_status()
+    {
+        var parent = await _workspace.AddTaskAsync();
+        var card = Succeeded(await new CreateSubtaskCard(_workspace.Coordinator).ExecuteAsync(
+            new CreateSubtaskCardCommand(OperationId.New(), parent, new SubtaskCardId(Guid.NewGuid()), "Card", StatusId: Review.Id), TestContext.Current.CancellationToken)).Value;
+        var document = new TransferDocument
+        {
+            SubtaskCards = [new TransferSubtaskCard { Id = card.Value, ParentTaskId = parent.Value, Notes = "Merged", SuppliedFields = Columns("Id", "Notes", "StatusId") }],
+        };
+
+        var plan = Plan(document);
+
+        plan.Findings.Should().BeEmpty();
+        plan.SubtaskCards.Should().ContainSingle().Which.Record.StatusId.Should().Be(Review.Id);
+    }
+
+    [Fact]
+    public async Task A_merged_cr_with_a_blank_priority_keeps_its_priority()
+    {
+        var cr = await _workspace.AddCrAsync();
+        var existing = _workspace.Cr(cr);
+        var snapshot = Snapshot() with
+        {
+            // The default moved on after the CR was created with the previous one.
+            Workflow = SeedWorkflow with { Defaults = SeedWorkflow.Defaults with { DefaultPriorityId = Low.Id } },
+        };
+        var document = new TransferDocument
+        {
+            ChangeRequests = [new TransferChangeRequest { Id = cr.Value, EmailSubject = "Re: freeze", SuppliedFields = Columns("Id", "EmailSubject", "PriorityId") }],
+        };
+
+        var plan = ImportPlanner.Plan(document, snapshot, ImportMode.Merge, ImportContext.Empty, Now);
+
+        plan.Findings.Should().BeEmpty();
+        plan.ChangeRequests.Should().ContainSingle().Which.Record.PriorityId.Should().Be(existing.PriorityId).And.NotBe(Low.Id);
+    }
+
+    [Fact]
+    public void New_records_with_a_blank_status_and_priority_get_the_defaults()
+    {
+        var task = Guid.NewGuid();
+        var document = new TransferDocument
+        {
+            Tasks = [new TransferTask { Id = task, OwnTitle = "New", SuppliedFields = Columns("Id", "OwnTitle", "StatusId", "PriorityId") }],
+            SubtaskCards = [new TransferSubtaskCard { Id = Guid.NewGuid(), ParentTaskId = task, Subtitle = "Card", SuppliedFields = Columns("Id", "Subtitle", "StatusId") }],
+        };
+
+        var plan = Plan(document);
+
+        plan.HasErrors.Should().BeFalse();
+        (plan.Tasks.Single().Record.StatusId, plan.Tasks.Single().Record.PriorityId).Should().Be((Backlog.Id, Medium.Id));
+        plan.SubtaskCards.Single().Record.StatusId.Should().Be(Backlog.Id);
     }
 
     [Fact]

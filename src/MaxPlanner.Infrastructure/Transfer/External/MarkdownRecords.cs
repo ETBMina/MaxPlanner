@@ -146,9 +146,9 @@ internal static partial class MarkdownRecords
             {
                 if (CheckboxOf(item, text) is { } checkbox)
                 {
-                    // Imported checklist text is not duplicated in the editable notes (B-13.3).
+                    // Imported checklist text is not duplicated in the editable notes; what is nested under it stays there (B-13.3).
                     checklist.Add(checkbox);
-                    removed.Add((item.Span.Start, item.Span.End));
+                    removed.Add(CheckboxLines(item, text));
                 }
             }
         }
@@ -166,6 +166,26 @@ internal static partial class MarkdownRecords
         var raw = source.Substring(paragraph.Span.Start, Math.Min(paragraph.Span.Length, source.Length - paragraph.Span.Start));
         var text = Checkbox().Replace(raw, string.Empty).ReplaceLineEndings(" ").Trim();
         return text.Length == 0 ? null : new ExternalChecklistItem(text, task.Checked);
+    }
+
+    /// <summary>The checkbox paragraph of an item, with its bullet, indentation, and line break, but without the item's nested blocks.</summary>
+    private static (int Start, int End) CheckboxLines(ListItemBlock item, string text)
+    {
+        var start = item.Span.Start;
+        while (start > 0 && text[start - 1] is ' ' or '\t')
+        {
+            start--;
+        }
+
+        var end = item[0].Span.End;
+        if (start > 0 && text[start - 1] != '\n')
+        {
+            // Another list marker is on the same line; its line stays.
+            return (item.Span.Start, end);
+        }
+
+        var lineBreak = text.IndexOf('\n', Math.Min(end + 1, text.Length));
+        return (start, lineBreak < 0 ? text.Length - 1 : lineBreak);
     }
 
     private static string? Remaining(string text, List<(int Start, int End)> removed)
@@ -187,8 +207,10 @@ internal static partial class MarkdownRecords
             builder.Append(text, position, text.Length - position);
         }
 
-        var body = BlankLines().Replace(builder.ToString(), "\n\n").Trim();
-        return body.Length == 0 ? null : body;
+        // The first line keeps its indentation, which nested content needs to stay aligned with the lines after it.
+        var body = BlankLines().Replace(builder.ToString(), "\n\n").TrimEnd();
+        var first = body.AsSpan().IndexOfAnyExcept(" \t\r\n");
+        return first < 0 ? null : body[(body.LastIndexOf('\n', first) + 1)..];
     }
 
     private static void ReadFrontMatter(string yaml, Dictionary<string, ExternalValue> fields, string key)

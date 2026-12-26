@@ -2,6 +2,7 @@ using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Application.Settings;
 using MaxPlanner.Domain.Fields;
+using MaxPlanner.Domain.Tasks;
 
 namespace MaxPlanner.Application.Transfer;
 
@@ -233,6 +234,7 @@ public sealed class ImportTransfer
     private static List<Guid> DocumentIds(TransferDocument document) =>
     [
         .. document.Tasks.Select(t => t.Id),
+        .. document.Tasks.SelectMany(t => t.ChecklistItems ?? []).Select(i => i.Id),
         .. document.SubtaskCards.Select(c => c.Id),
         .. document.ChangeRequests.Select(c => c.Id),
         .. document.Reviews.Select(r => r.Id),
@@ -266,9 +268,15 @@ public sealed class ImportTransfer
 
         foreach (var planned in plan.Tasks)
         {
-            if (!Matches(tx.Tasks.Find(planned.Record.Id)?.Revision, planned.ExpectedRevision, EntityKind.Task, planned.Record.Id.Value, tx))
+            var current = tx.Tasks.Find(planned.Record.Id);
+            if (!Matches(current?.Revision, planned.ExpectedRevision, EntityKind.Task, planned.Record.Id.Value, tx))
             {
                 return TxResult.Abort<long>(new ImportPlanStaleError("task"));
+            }
+
+            if (!AreNewChecklistItemsUnused(tx, planned.Record, current))
+            {
+                return TxResult.Abort<long>(new ImportPlanStaleError("checklistItem"));
             }
         }
 
@@ -478,6 +486,14 @@ public sealed class ImportTransfer
         expectedRevision is null
             ? currentRevision is null && !tx.Tombstones.Contains(kind, id)
             : currentRevision == expectedRevision;
+
+    /// <summary>B-05: every item <paramref name="planned"/> adds to the stored task has an unused, never-deleted ID.</summary>
+    private static bool AreNewChecklistItemsUnused(IWriteTransaction tx, TaskItem planned, TaskItem? current)
+    {
+        var own = current?.ChecklistItems.Select(i => i.Id).ToHashSet() ?? [];
+        return planned.ChecklistItems.Where(i => !own.Contains(i.Id))
+            .All(i => !tx.Tombstones.Contains(EntityKind.ChecklistItem, i.Id.Value) && !tx.Tasks.ChecklistItemExists(i.Id));
+    }
 }
 
 /// <summary>Builds the transfer document of a read snapshot (B-12 export).</summary>

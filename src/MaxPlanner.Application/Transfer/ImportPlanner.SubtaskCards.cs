@@ -60,7 +60,9 @@ public static partial class ImportPlanner
                 var s = source.SuppliedFields;
                 var errors = new List<DomainError>();
                 var subtitle = Supplied(s, nameof(source.Subtitle)) || existing is null ? Check(SubtitleText.Create(source.Subtitle), errors) : existing.Subtitle;
-                var status = Supplied(s, nameof(source.StatusId)) || existing is null
+
+                // The default is for new cards: a blank status leaves an existing card's status unchanged.
+                var status = existing is null || (source.StatusId is not null && Supplied(s, nameof(source.StatusId)))
                     ? Resolve(source.StatusId ?? _defaults.DefaultTaskStatusId.Value, _taskStatuses, t => t.Id.Value, "StatusId", errors)
                     : _taskStatuses.FirstOrDefault(t => t.Id == existing.StatusId);
                 var notes = Supplied(s, nameof(source.Notes)) ? Check(LongText.CreateOptional(source.Notes, "Notes"), errors) : existing?.Notes;

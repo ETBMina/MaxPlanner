@@ -77,11 +77,12 @@ public sealed class CustomFieldTests
         var errors = CustomFieldPolicy.Errors(FieldTarget.Task, [risk, summary, points, required], values);
 
         errors.Should().Equal(
-            new DomainError(DomainErrorCodes.Required, "Custom:ticket"),
-            new DomainError(DomainErrorCodes.CustomValueKindMismatch, "Custom:points"),
-            new DomainError(DomainErrorCodes.TooLong, "Custom:summary", DomainLimits.CustomText),
-            new DomainError(DomainErrorCodes.UnknownLookupOption, "Custom:risk"),
+            required.Error(DomainErrorCodes.Required),
+            points.Error(DomainErrorCodes.CustomValueKindMismatch),
+            summary.Error(DomainErrorCodes.TooLong, DomainLimits.CustomText),
+            risk.Error(DomainErrorCodes.UnknownLookupOption),
             new DomainError(DomainErrorCodes.UnknownField, $"Custom:{stray}"));
+        (errors[0].Field, errors[0].FieldLabel).Should().Be(("Custom:ticket", required.Label.Display));
         CustomFieldPolicy.Validate(FieldTarget.Task, [risk, summary, points, required], values).Should().Be(errors[0]);
     }
 

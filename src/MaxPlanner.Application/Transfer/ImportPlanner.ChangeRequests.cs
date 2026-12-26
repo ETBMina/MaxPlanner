@@ -177,7 +177,9 @@ public static partial class ImportPlanner
             var squad = Supplied(s, nameof(source.SquadId))
                 ? Resolve(source.SquadId, _squads, q => q.Id.Value, "SquadId", errors)?.Id
                 : existing?.SquadId;
-            var priority = Supplied(s, nameof(source.PriorityId)) || existing is null
+
+            // The default is for new CRs: a blank priority leaves an existing CR's priority unchanged.
+            var priority = existing is null || (source.PriorityId is not null && Supplied(s, nameof(source.PriorityId)))
                 ? Resolve(source.PriorityId ?? _defaults.DefaultPriorityId.Value, _priorities, p => p.Id.Value, "PriorityId", errors)?.Id
                 : existing.PriorityId;
             var planned = Supplied(s, nameof(source.PlannedStart)) || Supplied(s, nameof(source.PlannedEnd))

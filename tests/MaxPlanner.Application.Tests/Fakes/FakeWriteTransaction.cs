@@ -68,6 +68,8 @@ internal sealed class FakeWriteTransaction : IWriteTransaction
 
         public TaskItem? Find(TaskId id) => _revisions.Seen(data.Tasks.GetValueOrDefault(id), t => t.Id.Value, t => t.Revision);
 
+        public bool ChecklistItemExists(ChecklistItemId id) => data.Tasks.Values.Any(t => t.ChecklistItems.Any(i => i.Id == id));
+
         public IReadOnlyList<TaskItem> ListAll() => [.. data.Tasks.Values.Select(t => _revisions.Seen(t, x => x.Id.Value, x => x.Revision))];
 
         public void Insert(TaskItem task)

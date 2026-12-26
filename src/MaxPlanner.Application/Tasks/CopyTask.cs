@@ -1,5 +1,6 @@
 using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.Common;
+using MaxPlanner.Application.Workflow;
 using MaxPlanner.Domain.ChangeRequests;
 using MaxPlanner.Domain.Common;
 using MaxPlanner.Domain.Fields;
@@ -112,7 +113,12 @@ public sealed class CopyTask
             validation.Add(new DomainError(DomainErrorCodes.UnknownReference, "Priority"));
         }
 
-        var content = draft.Content with { OwnTitle = title, Service = service };
+        var content = draft.Content with
+        {
+            OwnTitle = title,
+            Service = service,
+            CustomValues = WithRequiredValues(workflow, draft.Content.CustomValues, source.CustomValues),
+        };
         TransactionGuards.CheckPeopleAndTags(workflow, content, validation);
         TransactionGuards.CheckCustomValues(workflow, FieldTarget.Task, content.CustomValues, validation);
         if (validation.HasErrors || status is null)
@@ -137,5 +143,26 @@ public sealed class CopyTask
         }
 
         return TxResult.Commit(created.Value.Id);
+    }
+
+    /// <summary>
+    /// B-06, B-11: the copy cannot be saved without its required fields and the dialog has no input for them, so each one
+    /// takes the source's value, or else the field's default, whether or not custom values are copied.
+    /// </summary>
+    private static Dictionary<FieldId, CustomValue> WithRequiredValues(
+        WorkflowSnapshot workflow,
+        IReadOnlyDictionary<FieldId, CustomValue> copied,
+        IReadOnlyDictionary<FieldId, CustomValue> source)
+    {
+        var values = copied.ToDictionary();
+        foreach (var field in workflow.FieldsFor(FieldTarget.Task).Where(f => f is { IsActive: true, IsRequired: true }))
+        {
+            if ((source.GetValueOrDefault(field.Id) is { IsEmpty: false } value ? value : field.DefaultValue) is { } required)
+            {
+                values[field.Id] = required;
+            }
+        }
+
+        return values;
     }
 }

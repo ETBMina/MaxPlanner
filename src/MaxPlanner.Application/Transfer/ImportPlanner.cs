@@ -95,6 +95,8 @@ public static partial class ImportPlanner
         private readonly Dictionary<Guid, Guid?> _crMap = [];
         private readonly Dictionary<Guid, long> _bucketMax = [];
         private readonly List<ImportLedgerEntry> _ledger = [];
+        private readonly HashSet<Guid> _plannedItemIds = [];
+        private HashSet<Guid>? _storedItemIds;
         private List<TaskStatusDefinition> _taskStatuses = [];
         private List<CrStatusDefinition> _crStatuses = [];
         private List<PriorityDefinition> _priorities = [];
@@ -334,9 +336,11 @@ public static partial class ImportPlanner
         }
 
         /// <summary>
-        /// The custom values a record gets: all supplied values (values of inactive fields are kept, B-11), only the
-        /// fields supplied one by one (<see cref="CustomValueMember"/>, ADR 0027), or the stored values unchanged.
+        /// The custom values a record gets: all supplied values, only the fields supplied one by one
+        /// (<see cref="CustomValueMember"/>, ADR 0027), or the stored values unchanged. A new record also takes the supplied
+        /// values of inactive fields, so an export round trip keeps them; an existing one keeps its own (B-11).
         /// </summary>
+        /// <param name="stored">The existing record's values; null for a new record.</param>
         private IReadOnlyDictionary<FieldId, CustomValue> PlannedCustomValues(
             IReadOnlySet<string>? supplied,
             IReadOnlyDictionary<string, TransferValue>? source,
@@ -344,12 +348,13 @@ public static partial class ImportPlanner
             FieldTarget target,
             List<DomainError> errors)
         {
-            stored ??= CustomValue.NoValues;
             if (Supplied(supplied, nameof(TransferTask.CustomValues)))
             {
-                return CustomFieldPolicy.MergeForUpdate(target, _fields, stored, CustomValues(source, target, errors));
+                var submitted = CustomValues(source, target, errors);
+                return stored is null ? submitted : CustomFieldPolicy.MergeForUpdate(target, _fields, stored, submitted);
             }
 
+            stored ??= CustomValue.NoValues;
             var fields = supplied!.Where(m => m.StartsWith(CustomValuePrefix, StringComparison.Ordinal))
                 .Select(m => Guid.TryParse(m.AsSpan(CustomValuePrefix.Length), out var id) ? new FieldId(_fieldMap.TryGetValue(id, out var mapped) ? mapped : id) : (FieldId?)null)
                 .OfType<FieldId>().ToList();

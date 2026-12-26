@@ -3206,6 +3206,9 @@
   <data name="Transfer_Entity_generalTodo" xml:space="preserve">
     <value>General to-dos</value>
   </data>
+  <data name="Transfer_Entity_checklistItem" xml:space="preserve">
+    <value>Checklist items</value>
+  </data>
   <data name="Transfer_Table_Tasks" xml:space="preserve">
     <value>Tasks</value>
   </data>
@@ -3955,6 +3958,15 @@
   </data>
   <data name="Import_Finding_checklistconflict" xml:space="preserve">
     <value>The record has a checklist in its body and a mapped Checklist items column. Map the column to another field.</value>
+  </data>
+  <data name="Import_Finding_checklistitemdeleted" xml:space="preserve">
+    <value>The checklist item "{1}" was deleted or popped out to a card and is not re-created.</value>
+  </data>
+  <data name="Import_Finding_checklistitemduplicate" xml:space="preserve">
+    <value>The checklist item "{1}" has the same ID as an item of another task in the source.</value>
+  </data>
+  <data name="Import_Finding_checklistitemtaken" xml:space="preserve">
+    <value>Another task has a checklist item with this ID; "{1}" is not imported.</value>
   </data>
   <data name="Import_Finding_fieldinactive" xml:space="preserve">
     <value>Custom field {1} exists but is turned off. Turn it back on in Settings, or use another label.</value>

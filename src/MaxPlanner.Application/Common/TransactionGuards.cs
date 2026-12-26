@@ -121,7 +121,7 @@ internal static class TransactionGuards
             };
             if (unknown)
             {
-                validation.Add(new DomainError(DomainErrorCodes.UnknownReference, definition.ErrorField));
+                validation.Add(definition.Error(DomainErrorCodes.UnknownReference));
             }
         }
     }

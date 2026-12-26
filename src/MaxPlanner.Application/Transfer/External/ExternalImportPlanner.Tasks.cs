@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MaxPlanner.Domain.Identifiers;
@@ -131,7 +130,8 @@ public static partial class ExternalImportPlanner
             List<TransferChecklistItem>? checklist = null;
             if (suppliesChecklist)
             {
-                checklist = [.. items.Select((item, index) => new TransferChecklistItem(DerivedId(id, index), item.Text.Trim(), item.IsDone, (index + 1) * 1024L))];
+                var itemIds = ExternalChecklistIdentity.DeriveIds(id, items.Select(i => i.Text));
+                checklist = [.. items.Select((item, index) => new TransferChecklistItem(itemIds[index], item.Text.Trim(), item.IsDone, (index + 1) * 1024L))];
                 supplied.Add("ChecklistItems");
             }
 
@@ -194,20 +194,6 @@ public static partial class ExternalImportPlanner
             }
 
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
-        }
-
-        /// <summary>
-        /// A stable checklist item ID derived from its task and position, so importing the same source again matches
-        /// the same items instead of replacing them with new identities.
-        /// </summary>
-        private static Guid DerivedId(Guid parent, int index)
-        {
-            Span<byte> input = stackalloc byte[20];
-            parent.TryWriteBytes(input);
-            BitConverter.TryWriteBytes(input[16..], index);
-            Span<byte> hash = stackalloc byte[32];
-            SHA256.HashData(input, hash);
-            return new Guid(hash[..16]);
         }
     }
 }
