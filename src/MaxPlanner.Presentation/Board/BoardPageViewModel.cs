@@ -358,13 +358,22 @@ public sealed partial class BoardPageViewModel : ObservableObject, IPageViewMode
         return CopyIdFormatter.Apply(_context.Store.CurrentWorkflow?.Defaults.CopyIdFormat, card.Model.CopyIdValues);
     }
 
+    /// <summary>Card ⋯ › Copy ID (design §4.2): copies the ID text and announces it.</summary>
+    public void CopyId(BoardCardViewModel card) => CopyAndAnnounce(CopyIdText(card));
+
     /// <summary>
-    /// Card ⋯ › Copy ID and the card's Task chip (design §4.2): copies the ID text and announces "Copied {id}". Returns
+    /// The card's Task chip (design §4.2 item 3): copies the plain task number the chip shows and announces it. Returns
     /// whether it was copied, so the chip can show its "Copied" hint.
     /// </summary>
-    public bool CopyId(BoardCardViewModel card)
+    public bool CopyTaskNumber(BoardCardViewModel card)
     {
-        var text = CopyIdText(card);
+        ArgumentNullException.ThrowIfNull(card);
+        return CopyAndAnnounce(card.TaskNumber);
+    }
+
+    /// <summary>Copies the text and announces "Copied {text}"; false when there was none or the clipboard refused it.</summary>
+    private bool CopyAndAnnounce(string text)
+    {
         if (!CopyFeedbackRules.ShowsFeedback(text, _copyText(text)))
         {
             return false;

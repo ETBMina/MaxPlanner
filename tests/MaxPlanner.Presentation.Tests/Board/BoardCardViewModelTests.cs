@@ -26,7 +26,7 @@ public sealed class BoardCardViewModelTests
         .With("Board_ChecklistCount", "{0}/{1}")
         .With("Board_ChecklistProgress", "Checklist {0}/{1}")
         .With("Board_NoChecklist", "No checklist")
-        .With("Board_CopyIdChipName", "Copy ID for Task {0}")
+        .With("Board_CopyTaskNumberName", "Copy task number {0}")
         .With("TaskEditor_OpenCrName", "Open {0}")
         .With("Board_CrReferenceWithTask", "{0} · Task {1}")
         .With("Board_SubtaskOf", "Subtask of {0}")
@@ -74,7 +74,7 @@ public sealed class BoardCardViewModelTests
 
         card.HasCrReference.Should().BeFalse();
         card.HasTaskNumber.Should().BeFalse();
-        card.CopyIdName.Should().BeEmpty();
+        card.CopyTaskNumberName.Should().BeEmpty();
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class BoardCardViewModelTests
         card.HasCrReference.Should().BeTrue();
         card.HasTaskNumber.Should().BeTrue();
         card.TaskNumber.Should().Be("INT-7625");
-        card.CopyIdName.Should().Be("Copy ID for Task INT-7625");
+        card.CopyTaskNumberName.Should().Be("Copy task number INT-7625");
     }
 
     [Fact]

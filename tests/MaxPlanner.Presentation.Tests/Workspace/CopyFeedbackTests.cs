@@ -101,7 +101,7 @@ public sealed class CopyFeedbackTests
     }
 
     [Fact]
-    public void The_board_task_chip_announces_the_copied_id()
+    public void The_board_task_chip_announces_the_task_number_and_the_menu_the_id()
     {
         using var h = BoardWithLinkedTask(out var task);
         h.Strings.With("Copy_Announcement", "Copied {0}");
@@ -109,9 +109,11 @@ public sealed class CopyFeedbackTests
         using var board = new BoardPageViewModel(h.Workspace.Context, _ => true);
         var card = Card(h, board, task);
 
-        board.CopyId(card).Should().BeTrue();
+        board.CopyTaskNumber(card).Should().BeTrue();
+        announced.Should().Equal(new Announcement("Copied 0042", false));
 
-        announced.Should().Contain(new Announcement("Copied CR-1067 - 0042", false));
+        board.CopyId(card);
+        announced.Should().Equal(new Announcement("Copied 0042", false), new Announcement("Copied CR-1067 - 0042", false));
     }
 
     [Fact]
@@ -122,7 +124,22 @@ public sealed class CopyFeedbackTests
         using var board = new BoardPageViewModel(h.Workspace.Context, _ => false);
         var card = Card(h, board, task);
 
-        board.CopyId(card).Should().BeFalse();
+        board.CopyTaskNumber(card).Should().BeFalse();
+        board.CopyId(card);
+
+        announced.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_card_without_a_task_number_has_no_number_to_copy()
+    {
+        TaskId task = default;
+        using var h = WorkspaceHarness.Create(async s => task = await s.TaskAsync("Unlinked"));
+        BoardMoveTests.Templates(h);
+        var announced = Record(h.Workspace.Context);
+        using var board = new BoardPageViewModel(h.Workspace.Context, _ => true);
+
+        board.CopyTaskNumber(Card(h, board, task)).Should().BeFalse();
 
         announced.Should().BeEmpty();
     }

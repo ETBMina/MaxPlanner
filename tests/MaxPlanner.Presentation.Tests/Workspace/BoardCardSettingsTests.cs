@@ -79,25 +79,31 @@ public sealed class BoardCardSettingsTests
     }
 
     [Fact]
-    public void The_task_chip_copies_the_cards_id_in_the_copy_id_format()
+    public void The_task_chip_copies_the_plain_task_number_and_the_menu_the_formatted_id()
     {
-        TaskId task = default;
         using var h = WorkspaceHarness.Create(async s =>
         {
             var cr = await s.CrAsync("CR-1067", "Card limits API");
-            task = await s.TaskAsync(null, cr: cr);
+            await s.CardAsync(await s.TaskAsync(null, cr: cr), "Design review");
         });
         BoardMoveTests.Templates(h);
         var copied = new List<string>();
         using var board = new BoardPageViewModel(h.Workspace.Context, text => { copied.Add(text); return true; });
         h.PumpUntil(() => board.State == ViewState.Populated);
         h.Settle();
-        var card = board.Buckets.SelectMany(b => b.Cards).Single(c => c.TaskId == task);
+        var cards = board.Buckets.SelectMany(b => b.Cards).ToList();
+        cards.Select(c => c.IsTask).Should().BeEquivalentTo([true, false], "a Subtask card has the same chip, with its parent's number");
 
-        card.HasTaskNumber.Should().BeTrue();
-        board.CopyId(card);
+        foreach (var card in cards)
+        {
+            copied.Clear();
+            card.HasTaskNumber.Should().BeTrue();
 
-        copied.Should().Equal("CR-1067 - 0042");
+            board.CopyTaskNumber(card).Should().BeTrue();
+            board.CopyId(card);
+
+            copied.Should().Equal("0042", "CR-1067 - 0042");
+        }
     }
 
     // ObservableObject's field-like PropertyChanged event: its invocation list counts the subscribers.

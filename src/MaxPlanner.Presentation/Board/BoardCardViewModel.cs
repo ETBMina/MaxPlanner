@@ -80,14 +80,14 @@ public sealed partial class BoardCardViewModel : ProjectionItemViewModel<WorkIte
     /// <summary>"Open CR-1067": the CR chip's accessible name and tooltip (design §4.2 proposed notes).</summary>
     public string OpenCrName => Model.Cr.CrNumber is { } number ? _strings.Format("TaskEditor_OpenCrName", number) : string.Empty;
 
-    /// <summary>A linked task with a task number shows the Task chip, which copies the card's ID (design §4.2 item 3).</summary>
+    /// <summary>A linked task with a task number shows the Task chip, which copies that number (design §4.2 item 3).</summary>
     public bool HasTaskNumber => HasCrReference && !string.IsNullOrEmpty(Model.Cr.TaskNumber);
 
     /// <summary>"INT-7625": the Task chip text.</summary>
     public string TaskNumber => HasTaskNumber ? Model.Cr.TaskNumber! : string.Empty;
 
-    /// <summary>"Copy ID for Task INT-7625": the Task chip's accessible name and tooltip.</summary>
-    public string CopyIdName => HasTaskNumber ? _strings.Format("Board_CopyIdChipName", TaskNumber) : string.Empty;
+    /// <summary>"Copy task number INT-7625": the Task chip's accessible name and tooltip.</summary>
+    public string CopyTaskNumberName => HasTaskNumber ? _strings.Format("Board_CopyTaskNumberName", TaskNumber) : string.Empty;
 
     public string PriorityText => Model.Task?.Priority.Name ?? string.Empty;
 
@@ -175,7 +175,7 @@ public sealed partial class BoardCardViewModel : ProjectionItemViewModel<WorkIte
         OnPropertyChanged(nameof(OpenCrName));
         OnPropertyChanged(nameof(HasTaskNumber));
         OnPropertyChanged(nameof(TaskNumber));
-        OnPropertyChanged(nameof(CopyIdName));
+        OnPropertyChanged(nameof(CopyTaskNumberName));
         OnPropertyChanged(nameof(HasIdRow));
         OnPropertyChanged(nameof(PriorityText));
         OnPropertyChanged(nameof(PriorityLevel));

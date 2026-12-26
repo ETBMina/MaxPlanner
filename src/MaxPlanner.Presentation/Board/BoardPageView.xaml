@@ -124,13 +124,13 @@
                                             Text="{x:Bind CrNumber, Mode=OneWay}" />
                                     </Grid>
                                 </Button>
-                                <!-- The Task chip copies the card's ID (Settings › Defaults Copy ID format), like the menu's Copy ID. -->
+                                <!-- The Task chip copies the task number it shows; the menu's Copy ID copies the formatted ID. -->
                                 <Button
                                     AutomationProperties.AutomationId="{x:Bind common:BindFunctions.RecordId('Board_CardTaskChip_', Key), Mode=OneTime}"
-                                    AutomationProperties.Name="{x:Bind CopyIdName, Mode=OneWay}"
+                                    AutomationProperties.Name="{x:Bind CopyTaskNumberName, Mode=OneWay}"
                                     Click="OnCardTaskChipClick"
                                     Style="{StaticResource IdChipButtonStyle}"
-                                    ToolTipService.ToolTip="{x:Bind CopyIdName, Mode=OneWay}"
+                                    ToolTipService.ToolTip="{x:Bind CopyTaskNumberName, Mode=OneWay}"
                                     Visibility="{x:Bind common:BindFunctions.Visible(HasTaskNumber), Mode=OneWay}">
                                     <TextBlock Style="{StaticResource IdChipTextStyle}" Text="{x:Bind TaskNumber, Mode=OneWay}" />
                                 </Button>

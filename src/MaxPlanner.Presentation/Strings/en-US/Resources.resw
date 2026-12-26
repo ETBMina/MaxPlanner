@@ -509,9 +509,9 @@
     <value>No checklist</value>
     <comment>Board card checklist row when the task has no checklist items.</comment>
   </data>
-  <data name="Board_CopyIdChipName" xml:space="preserve">
-    <value>Copy ID for Task {0}</value>
-    <comment>Board card Task chip accessible name and tooltip. {0} = task number.</comment>
+  <data name="Board_CopyTaskNumberName" xml:space="preserve">
+    <value>Copy task number {0}</value>
+    <comment>Board card Task chip accessible name and tooltip; the chip copies the plain task number. {0} = task number.</comment>
   </data>
   <data name="Board_TagSeparator" xml:space="preserve">
     <value>, </value>
