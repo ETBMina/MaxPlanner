@@ -159,7 +159,7 @@ public sealed partial class ImportWizardViewModel : WizardViewModel
         SourceStep => _paths.Count > 0 && (!IsExternal || !string.IsNullOrWhiteSpace(SourceNamespace)),
         LookupsStep when !IsExternal => RemovalChoices.All(c => c.SelectedIndex >= 0),
         OwnerStep => FallbackOwnerIndex >= 0 && FallbackOwnerIndex < _ownerOptions.Count,
-        PreviewStep => _plan?.CanApply == true && !_context.IsEditingBlocked && (!IsConfigurationReplace || IsReplaceConfirmed),
+        PreviewStep => _plan?.CanApply == true && (!IsConfigurationReplace || IsReplaceConfirmed),
         _ => true,
     };
 
@@ -499,6 +499,15 @@ public sealed partial class ImportWizardViewModel : WizardViewModel
             return false;
         }
 
+        // T-07: checked here like in the command runner, so the button does not stay disabled after a short block. Counted
+        // with the safety backup, so a restore that starts now waits for the whole import (ADR 0015).
+        if (_context.IsEditingBlocked)
+        {
+            ErrorMessage = Strings.GetString("Error_EditingBlocked");
+            return false;
+        }
+
+        using var write = _context.BeginWrite();
         string? safety = null;
         if (!plan.IsTargetEmpty || plan.IsConfigurationReplace)
         {

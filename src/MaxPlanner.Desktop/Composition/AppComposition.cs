@@ -67,7 +67,7 @@ internal static class AppComposition
         // Startup, recovery, and restore (T-09, ADR 0015): the Application coordinator over the Infrastructure storage
         // and restore adapters, with the shell and the per-dataset session on the Desktop side.
         services.AddSingleton<IDatasetStorage>(sp => new SqliteDatasetStorage(
-            context.Paths, new SqliteDatasetOptions(sp.GetRequiredService<TimeProvider>(), context.LoggerFactory)));
+            context.Paths, new SqliteDatasetOptions(sp.GetRequiredService<TimeProvider>(), context.LoggerFactory, AppVersion: StartupContext.AppVersion)));
         services.AddSingleton<IRestoreOperations>(new FileRestoreOperations(context.Paths, StartupContext.AppVersion));
         services.AddSingleton(sp => new ShellSessionFactory(
             sp,

@@ -333,7 +333,7 @@ public sealed class StartupCoordinatorTests
 
         result.Should().Be(RestoreRunResult.Restored);
         _log.Calls.Skip(6).Should().Equal(
-            "backups.create:RestoreSafety", "shell.begin-replacement", "shell.detach", "session.dispose:before", "dataset.dispose:before",
+            "shell.pause-editing", "backups.create:RestoreSafety", "shell.begin-replacement", "shell.detach", "session.dispose:before", "dataset.dispose:before",
             "restore.swap", "shell.starting", "storage.marker?", "storage.open", "session.create:after", "session.attach:after", "session.start:after", "shell.notice:RestoreDone");
         before.FakeBackups.Created.Should().Be((BackupKind.RestoreSafety, Now));
         _restores.Swapped.Should().BeSameAs(staged);
@@ -374,9 +374,42 @@ public sealed class StartupCoordinatorTests
         var result = await _sessions.Current.Hooks.Restore(new FakeStagedRestore(isValid: true));
 
         result.Should().Be(RestoreRunResult.NotStarted);
-        _log.Calls.Skip(6).Should().Equal("backups.create:RestoreSafety");
+        _log.Calls.Skip(6).Should().Equal("shell.pause-editing", "backups.create:RestoreSafety", "shell.resume-editing");
         _sessions.Current.IsDisposed.Should().BeFalse();
         _shell.Notices.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Settings_restore_takes_the_safety_backup_only_after_the_running_commands_finished()
+    {
+        var running = new TaskCompletionSource();
+        _shell.RunningCommands = running.Task;
+        _storage.Opens.Enqueue(() => _storage.Opened("before"));
+        _storage.Opens.Enqueue(() => _storage.Opened("after"));
+        using var coordinator = Create();
+        await coordinator.RunAsync();
+
+        var restore = _sessions.Current.Hooks.Restore(new FakeStagedRestore(isValid: true));
+
+        _log.Calls.Skip(6).Should().Equal("shell.pause-editing");
+        running.SetResult();
+        (await restore.WithTimeout()).Should().Be(RestoreRunResult.Restored);
+        _log.Calls.Should().NotContain("shell.resume-editing", "the next session starts with its own state");
+    }
+
+    [Fact]
+    public async Task A_defect_in_the_safety_backup_lets_editing_continue_and_replaces_nothing()
+    {
+        _sessions.NextBackups.CreateFailure = new InvalidOperationException("defect");
+        _storage.Opens.Enqueue(() => _storage.Opened());
+        using var coordinator = Create();
+        await coordinator.RunAsync();
+
+        var restore = () => _sessions.Current.Hooks.Restore(new FakeStagedRestore(isValid: true));
+
+        await restore.Should().ThrowAsync<InvalidOperationException>();
+        _log.Calls.Skip(6).Should().Equal("shell.pause-editing", "backups.create:RestoreSafety", "shell.resume-editing");
+        _sessions.Current.IsDisposed.Should().BeFalse();
     }
 
     [Fact]
@@ -395,7 +428,7 @@ public sealed class StartupCoordinatorTests
         var result = await _sessions.Current.Hooks.Restore(new FakeStagedRestore(isValid: true));
 
         result.Should().Be(RestoreRunResult.RolledBack);
-        _log.Calls.Skip(11).Should().Equal("restore.swap", "shell.starting", "storage.marker?", "shell.recovery:InterruptedRestore");
+        _log.Calls.Skip(12).Should().Equal("restore.swap", "shell.starting", "storage.marker?", "shell.recovery:InterruptedRestore");
         _shell.Notices.Should().BeEmpty();
         coordinator.Recovery!.Kind.Should().Be(StartupRecoveryKind.InterruptedRestore);
     }
@@ -607,7 +640,7 @@ public sealed class StartupCoordinatorTests
         var result = await _sessions.Current.Hooks.Restore(new FakeStagedRestore(isValid: true));
 
         result.Should().Be(RestoreRunResult.Restored);
-        _log.Calls.Skip(11).Should().Equal("restore.swap", "shell.starting", "storage.marker?", "storage.open", "shell.failed", "shell.notice:RestoreDone");
+        _log.Calls.Skip(12).Should().Equal("restore.swap", "shell.starting", "storage.marker?", "storage.open", "shell.failed", "shell.notice:RestoreDone");
         coordinator.Exit.Should().Be(StartupExit.StartupFailure);
     }
 

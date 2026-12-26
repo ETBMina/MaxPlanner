@@ -14,7 +14,8 @@ namespace MaxPlanner.Infrastructure.Persistence;
 /// <param name="Time">Clock for audit timestamps and local "today"; the system clock when null.</param>
 /// <param name="LoggerFactory">Null disables logging.</param>
 /// <param name="WriteQueueCapacity">Bound of the ordered writer queue; callers wait when it is full.</param>
-public sealed record SqliteDatasetOptions(TimeProvider? Time = null, ILoggerFactory? LoggerFactory = null, int WriteQueueCapacity = 256)
+/// <param name="AppVersion">Written into the manifest of a migration safety backup (ADR 0015).</param>
+public sealed record SqliteDatasetOptions(TimeProvider? Time = null, ILoggerFactory? LoggerFactory = null, int WriteQueueCapacity = 256, string AppVersion = "unknown")
 {
     /// <summary>Overrides the migration list (tests of the migration runner only).</summary>
     internal IReadOnlyList<SchemaMigration>? Migrations { get; init; }
@@ -173,7 +174,7 @@ public sealed class SqliteDataset : IAsyncDisposable
             }
 
             SqliteConnectionFactory.ConfigureWriter(writer);
-            var migration = migrator.Migrate(writer, version, paths, time.GetUtcNow());
+            var migration = migrator.Migrate(writer, version, paths, time.GetUtcNow(), options.AppVersion);
             if (migration.Error is { } migrationError)
             {
                 return Failed(migrationError) with { SafetyBackupDirectory = migration.SafetyBackupDirectory };

@@ -104,6 +104,27 @@ public sealed class DailyBackupTests
     }
 
     [Fact]
+    public async Task Daily_backups_dated_in_the_future_never_crowd_out_the_new_or_the_real_ones()
+    {
+        await using var db = await TestDataset.CreateAsync();
+
+        // The clock was ahead for eight days, then it was corrected.
+        var future = Enumerable.Range(10, 8).Select(day => $"202711{day:00}T080000Z-daily").ToArray();
+        var past = Enumerable.Range(10, 8).Select(day => $"202610{day:00}T080000Z-daily").ToArray();
+        foreach (var name in future.Concat(past))
+        {
+            CreateFakeBackup(db, name);
+        }
+
+        var result = await Service(db).RunAsync(Ct);
+
+        Directory.Exists(result.BackupDirectory).Should().BeTrue("the backup just made is never pruned");
+        result.PrunedDirectories!.Select(Path.GetFileName).Should().BeEquivalentTo(past[..2]);
+        Directory.GetDirectories(db.Paths.BackupsDirectory).Select(Path.GetFileName).Should().BeEquivalentTo(
+            [.. future, .. past[2..], "20261022T090000Z-daily"]);
+    }
+
+    [Fact]
     public async Task A_failure_is_reported_not_thrown_and_leaves_no_partial_backup()
     {
         await using var db = await TestDataset.CreateAsync();

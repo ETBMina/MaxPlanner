@@ -96,7 +96,7 @@ Owned child rows (checklist items, task people/tags, review services) cascade wi
   1. A missing `data.db` returns `Missing`. Nothing is created (T-09, AC-15).
   2. The header is inspected before anything is written. Unreadable or not a database (`SQLITE_NOTADB`/`CORRUPT`) returns `StorageFailureError(Corrupt)`. `user_version` 0 means not a Max Planner dataset, which is also Corrupt and is never initialized. `user_version` above the supported version returns `UnsupportedSchemaError`. In all three cases the file is left byte-for-byte unchanged.
   3. `PRAGMA quick_check` must return `ok`; otherwise Corrupt.
-  4. An older dataset is first copied with the online backup API to `data/backups/<yyyyMMddTHHmmssZ>-migration-safety/data.db`, then migrated. A failed step rolls back and returns `MigrationFailedError(currentVersion, failedVersion)` with the safety backup path. The dataset stays at its previous version.
+  4. An older dataset is first backed up with the online backup API to `data/backups/<yyyyMMddTHHmmssZ>-migration-safety/` in the ADR 0015 format (its manifest records the old schema version), then migrated. A failed step rolls back and returns `MigrationFailedError(currentVersion, failedVersion)` with the safety backup path. The dataset stays at its previous version.
   5. `app_metadata.schema_version` must equal `user_version`.
 - **Creating** (`SqliteDataset.CreateNewAsync`) is a separate explicit call. It refuses when `data.db` or `data.db-wal` exists, runs every migration, and removes its own partial file if creation fails.
 

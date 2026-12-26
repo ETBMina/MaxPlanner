@@ -33,7 +33,8 @@ public sealed record DailyBackupResult(
 /// </summary>
 /// <remarks>
 /// Whether today's backup exists is read from the backup folder names, so no extra state is stored.
-/// Retention only ever deletes <c>-daily</c> folders; manual and safety backups are never touched.
+/// Retention only ever deletes <c>-daily</c> folders; manual and safety backups are never touched. Folders dated after
+/// now (the clock was ahead when they were made) are kept and not counted, so they never push out the real ones.
 /// </remarks>
 public sealed partial class DailyBackupService
 {
@@ -90,8 +91,9 @@ public sealed partial class DailyBackupService
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var directory = BackupWriter.Create(_dataset, BackupKinds.Daily, _time.GetUtcNow(), _appVersion);
-            var pruned = PruneDailyBackups();
+            var utcNow = _time.GetUtcNow();
+            var directory = BackupWriter.Create(_dataset, BackupKinds.Daily, utcNow, _appVersion);
+            var pruned = PruneDailyBackups(directory, utcNow);
             var folderName = Path.GetFileName(directory);
             var elapsedMs = (long)_time.GetElapsedTime(started).TotalMilliseconds;
             Log.Created(_logger, folderName, pruned.Count, elapsedMs);
@@ -112,10 +114,14 @@ public sealed partial class DailyBackupService
             && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(folder.CreatedAtUtc, _time.LocalTimeZone).DateTime) == today);
     }
 
-    private List<string> PruneDailyBackups()
+    /// <param name="created">The backup just made: it is one of the retained backups, whatever its date.</param>
+    private List<string> PruneDailyBackups(string created, DateTimeOffset utcNow)
     {
         var pruned = new List<string>();
-        foreach (var folder in DailyFolders().OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(RetainedDailyBackups))
+        var older = DailyFolders()
+            .Where(f => f.CreatedAtUtc <= utcNow && f.Name != Path.GetFileName(created))
+            .OrderByDescending(f => f.Name, StringComparer.Ordinal);
+        foreach (var folder in older.Skip(RetainedDailyBackups - 1))
         {
             try
             {

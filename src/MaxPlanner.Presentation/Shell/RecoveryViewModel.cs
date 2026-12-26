@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MaxPlanner.Application.Common;
+using MaxPlanner.Presentation.Common;
 using MaxPlanner.Presentation.Common.Services;
 
 namespace MaxPlanner.Presentation.Shell;
@@ -173,18 +174,7 @@ public sealed partial class RecoveryViewModel : ObservableObject
     private bool CanFinishRestoreNow => CanFinishRestore && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanFinishRestoreNow))]
-    private async Task FinishRestoreAsync()
-    {
-        IsBusy = true;
-        try
-        {
-            ShowRestoreOutcome(await _actions.FinishInterruptedRestoreAsync());
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    private Task FinishRestoreAsync() => RunAsync(async () => ShowRestoreOutcome(await _actions.FinishInterruptedRestoreAsync()));
 
     [RelayCommand(CanExecute = nameof(CanBeginRestore))]
     private void BeginRestore()
@@ -197,19 +187,11 @@ public sealed partial class RecoveryViewModel : ObservableObject
     private void CancelRestore() => IsConfirmingRestore = false;
 
     [RelayCommand(CanExecute = nameof(CanAnswerRestore))]
-    private async Task ConfirmRestoreAsync()
+    private Task ConfirmRestoreAsync() => RunAsync(async () =>
     {
-        IsBusy = true;
-        try
-        {
-            ShowRestoreOutcome(await _actions.RestoreFromBackupAsync());
-            IsConfirmingRestore = false;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+        ShowRestoreOutcome(await _actions.RestoreFromBackupAsync());
+        IsConfirmingRestore = false;
+    });
 
     private void ShowRestoreOutcome(RecoveryRestoreOutcome outcome)
     {
@@ -254,35 +236,46 @@ public sealed partial class RecoveryViewModel : ObservableObject
     private void CancelCreate() => IsConfirmingCreate = false;
 
     [RelayCommand(CanExecute = nameof(CanAnswerConfirmation))]
-    private async Task ConfirmCreateAsync()
+    private Task ConfirmCreateAsync() => RunAsync(async () =>
     {
-        IsBusy = true;
-        try
+        var outcome = await _actions.CreateNewDatasetAsync();
+        if (outcome != CreateDatasetOutcome.Created)
         {
-            var outcome = await _actions.CreateNewDatasetAsync();
-            if (outcome != CreateDatasetOutcome.Created)
-            {
-                ActionError = _strings.GetString(outcome == CreateDatasetOutcome.AlreadyExists ? "Recovery_CreateAlreadyExists" : "Recovery_CreateFailed");
-                IsConfirmingCreate = false;
-            }
+            ActionError = _strings.GetString(outcome == CreateDatasetOutcome.AlreadyExists ? "Recovery_CreateAlreadyExists" : "Recovery_CreateFailed");
+            IsConfirmingCreate = false;
         }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
+    });
 
     [RelayCommand(CanExecute = nameof(CanRetryNow))]
-    private async Task RetryAsync()
+    private Task RetryAsync() => RunAsync(_actions.RetryOpenAsync);
+
+    /// <summary>
+    /// Runs a page action with the busy state. An unexpected exception is logged by <see cref="UiTasks"/> (ADR 0029) and
+    /// shown on this page, because no workspace is open to show it; the action can then be tried again.
+    /// </summary>
+    private async Task RunAsync(Func<Task> action)
     {
         IsBusy = true;
+        ActionError = null;
+        var isFinished = false;
         try
         {
-            await _actions.RetryOpenAsync();
+            await UiTasks.RunGuardedAsync(async () =>
+            {
+                await action();
+                isFinished = true;
+            });
         }
         finally
         {
             IsBusy = false;
+        }
+
+        if (!isFinished)
+        {
+            ActionError = _strings.GetString("Recovery_UnexpectedError");
+            IsConfirmingRestore = false;
+            IsConfirmingCreate = false;
         }
     }
 

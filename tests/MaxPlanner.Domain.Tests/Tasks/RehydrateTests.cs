@@ -7,6 +7,7 @@ using MaxPlanner.Domain.Identifiers;
 using MaxPlanner.Domain.Reviews;
 using MaxPlanner.Domain.Tasks;
 using MaxPlanner.Domain.Values;
+using MaxPlanner.Domain.Workflow;
 using static MaxPlanner.Domain.Tests.Fixtures;
 
 namespace MaxPlanner.Domain.Tests.Tasks;
@@ -129,6 +130,41 @@ public sealed class RehydrateTests
         todo.Rank.Should().Be(3_072);
         todo.Revision.Should().Be(2);
         GeneralTodo.Rehydrate(todo.Id, todo.Text, false, 1, Now, Created, 2).Error!.Field.Should().Be("UpdatedAtUtc");
+    }
+
+    [Fact]
+    public void A_change_made_after_the_clock_moved_back_never_moves_the_update_time_back()
+    {
+        var earlier = Now.AddHours(-3);
+        var later = Now.AddHours(3);
+        var content = new ChangeRequestContent(CrNumber.Create("CR-7").Value, Title("Statement export"), new PersonId(Guid.NewGuid()), null, Medium,
+            null, null, null, null, null, CustomValue.NoValues);
+        var crStatus = new CrStatusDefinition(new CrStatusId(Guid.NewGuid()), LookupName.Create("Backlog").Value, 0, false, true);
+        var task = UnlinkedTask();
+        var card = SubtaskCard.Rehydrate(new SubtaskCardId(Guid.NewGuid()), task.Id, SubtitleText.Create("Card").Value, Backlog.Id, null, null, null, 1, Now, Now, 1).Value;
+        var cr = ChangeRequest.Create(Cr, content, crStatus, Now);
+        var review = ReviewItem.Create(new ReviewItemId(Guid.NewGuid()), new ReviewContent(Title("Review"), null, null, [], null, null), 1, Now);
+        var todo = GeneralTodo.Create(new GeneralTodoId(Guid.NewGuid()), ChecklistText.Create("Renew badge").Value, 1, Now);
+
+        UpdatesAt(earlier).Should().AllBeEquivalentTo((Now, 2L));
+        UpdatesAt(later).Should().AllBeEquivalentTo((later, 2L));
+
+        (DateTimeOffset, long)[] UpdatesAt(DateTimeOffset now)
+        {
+            var changedTask = task.UpdateContent(Content(), now).Value;
+            var changedCard = card.Edit(card.Subtitle, null, now);
+            var changedCr = cr.Update(content, crStatus, now);
+            var changedReview = review.MoveTo(2, now);
+            var changedTodo = todo.MoveTo(2, now);
+            return
+            [
+                (changedTask.UpdatedAtUtc, changedTask.Revision),
+                (changedCard.UpdatedAtUtc, changedCard.Revision),
+                (changedCr.UpdatedAtUtc, changedCr.Revision),
+                (changedReview.UpdatedAtUtc, changedReview.Revision),
+                (changedTodo.UpdatedAtUtc, changedTodo.Revision),
+            ];
+        }
     }
 
     private static DomainResult<TaskItem> RehydrateTask(

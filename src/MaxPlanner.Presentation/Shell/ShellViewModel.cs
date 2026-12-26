@@ -27,6 +27,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private WorkspaceProjectionStore? _store;
     private IPageViewModel? _summarySource;
     private bool _isShuttingDown;
+    private bool _isEditingPaused;
 
     public ShellViewModel(ILocalizedStrings strings, IDataFolderLauncher dataFolder, IUiPreferencesStore preferences)
     {
@@ -243,9 +244,30 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         IsDataNoticeOpen = true;
     }
 
+    /// <summary>
+    /// A restore is starting (ADR 0015): blocks editing and completes when the running commands have finished. The pages
+    /// stay shown. <see cref="ResumeEditing"/> or <see cref="BeginDatasetReplacement"/> follows.
+    /// </summary>
+    public Task PauseEditingAsync()
+    {
+        _isEditingPaused = true;
+        IsEditingBlocked = true;
+        return Workspace?.PauseEditingAsync() ?? Task.CompletedTask;
+    }
+
+    /// <summary>The restore did not start: the session continues as before the pause.</summary>
+    public void ResumeEditing()
+    {
+        _isEditingPaused = false;
+        Workspace?.ResumeEditing();
+        IsEditingBlocked = Workspace?.Context.IsEditingBlocked ?? true;
+    }
+
     /// <summary>A restore closes the dataset: edits stop and the shell shows the starting state until it reopens.</summary>
     public void BeginDatasetReplacement()
     {
+        // The closing pages stay blocked; the pause must not reach the dataset that opens next.
+        _isEditingPaused = false;
         IsEditingBlocked = true;
         Workspace?.BeginClose();
         _storeSubscription.Disposable = null;
@@ -323,7 +345,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 FailureMessage = null;
                 CanRetry = false;
                 IsResyncing = false;
-                IsEditingBlocked = _isShuttingDown;
+                IsEditingBlocked = _isShuttingDown || _isEditingPaused;
                 State = ShellState.Ready;
                 break;
             case ProjectionStatus.Resyncing:

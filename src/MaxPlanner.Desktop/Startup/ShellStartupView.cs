@@ -53,6 +53,10 @@ internal sealed partial class ShellStartupView(
 
     public void ShowUnexpectedFailure() => shell.MarkFailed(strings.GetString("Shell_UnexpectedStartupFailure"));
 
+    public Task PauseEditingAsync() => shell.PauseEditingAsync();
+
+    public void ResumeEditing() => shell.ResumeEditing();
+
     public void BeginDatasetReplacement() => shell.BeginDatasetReplacement();
 
     public void BeginShutdown() => shell.BeginShutdown();

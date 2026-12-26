@@ -13,6 +13,7 @@ public static class BackupKinds
 }
 
 /// <summary><c>manifest.json</c> of one backup folder (ADR 0015). It does not list itself.</summary>
+/// <param name="SchemaVersion">The database's schema version; 0 when it was not read (a raw copy of files that could not be opened).</param>
 /// <param name="CreatedAtUtc">When the database copy was taken, in UTC.</param>
 public sealed record BackupManifest(
     int FormatVersion,
@@ -31,6 +32,8 @@ public sealed record BackupManifest(
 /// <param name="Sha256">Lowercase hexadecimal SHA-256 of the file's bytes.</param>
 public sealed record BackupManifestFile(string Name, long Length, string Sha256);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+// Any folder the user picks may hold an unrelated manifest.json: a missing or null part is a JsonException, not a null.
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(BackupManifest))]
 internal sealed partial class BackupJsonContext : JsonSerializerContext;

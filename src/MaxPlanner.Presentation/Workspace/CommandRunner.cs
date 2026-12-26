@@ -20,7 +20,7 @@ namespace MaxPlanner.Presentation.Workspace;
 /// </remarks>
 public interface ICommandRunner
 {
-    /// <summary>T-07: true while the store is not Ready or the app is closing; no command may start then.</summary>
+    /// <summary>T-07: true while the store is not Ready, a restore is starting, or the app is closing; no command may start then.</summary>
     bool IsEditingBlocked { get; }
 
     Task<CommandRun<T>> RunAsync<T>(CommandRequest<T> request);
@@ -193,7 +193,12 @@ internal sealed class CommandRunner(WorkspaceContext context) : ICommandRunner
             request.Busy?.Invoke(true);
             ownsInFlight = true;
             status.Begin();
-            var result = await request.Execute(operation).ConfigureAwait(true);
+            AppResult<CommandOutcome<T>> result;
+            using (context.BeginWrite())
+            {
+                result = await request.Execute(operation).ConfigureAwait(true);
+            }
+
             if (!result.IsSuccess)
             {
                 var failure = CommandFailure.From(result.Error!, operation, request.RecordKey, strings);

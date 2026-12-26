@@ -91,6 +91,37 @@ public sealed class RecoveryViewModelTests
         _actions.RetryCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(RecoveryKind.InterruptedRestore)]
+    [InlineData(RecoveryKind.Corrupt)]
+    [InlineData(RecoveryKind.DatabaseMissing)]
+    [InlineData(RecoveryKind.StorageUnavailable)]
+    public async Task An_unexpected_exception_is_shown_and_the_action_can_be_tried_again(RecoveryKind kind)
+    {
+        var recovery = New(kind, storage: kind == RecoveryKind.StorageUnavailable ? StorageFailureKind.Busy : null);
+        _actions.Failure = new InvalidOperationException("defect");
+        var (begin, action) = kind switch
+        {
+            RecoveryKind.InterruptedRestore => (null, recovery.FinishRestoreCommand),
+            RecoveryKind.Corrupt => (recovery.BeginRestoreCommand, recovery.ConfirmRestoreCommand),
+            RecoveryKind.DatabaseMissing => (recovery.BeginCreateCommand, recovery.ConfirmCreateCommand),
+            _ => ((CommunityToolkit.Mvvm.Input.IRelayCommand?)null, recovery.RetryCommand),
+        };
+        begin?.Execute(null);
+
+        var run = () => action.ExecuteAsync(null);
+
+        await run.Should().NotThrowAsync("an exception that leaves the command ends the process");
+        recovery.ActionError.Should().Be("Recovery_UnexpectedError");
+        recovery.IsBusy.Should().BeFalse();
+        (begin ?? action).CanExecute(null).Should().BeTrue();
+
+        _actions.Failure = null;
+        begin?.Execute(null);
+        await action.ExecuteAsync(null);
+        recovery.HasActionError.Should().BeFalse();
+    }
+
     [Fact]
     public void Exit_and_open_data_folder_are_always_available()
     {

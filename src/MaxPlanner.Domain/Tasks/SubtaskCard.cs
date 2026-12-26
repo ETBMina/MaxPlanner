@@ -174,5 +174,5 @@ public sealed record SubtaskCard
             : null;
     }
 
-    private SubtaskCard Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = nowUtc, Revision = Revision + 1 };
+    private SubtaskCard Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = StoredRecord.NextUpdate(UpdatedAtUtc, nowUtc), Revision = Revision + 1 };
 }

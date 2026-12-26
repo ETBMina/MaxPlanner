@@ -84,7 +84,10 @@ public static partial class BackupCatalog
         return [.. entries.OrderByDescending(e => e.CreatedAtUtc).ThenByDescending(e => e.Name, StringComparer.Ordinal)];
     }
 
-    /// <summary>Reads a folder's manifest; null when it is missing or cannot be parsed.</summary>
+    /// <summary>
+    /// Reads a folder's manifest; null when it is missing, cannot be parsed, or lacks a required part (another program's
+    /// <c>manifest.json</c>). Every listed file is a plain name inside the folder.
+    /// </summary>
     public static BackupManifest? ReadManifest(string folder)
     {
         var file = System.IO.Path.Combine(folder, BackupManifest.FileName);
@@ -95,13 +98,17 @@ public static partial class BackupCatalog
 
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize(File.ReadAllBytes(file), BackupJsonContext.Default.BackupManifest);
+            var manifest = System.Text.Json.JsonSerializer.Deserialize(File.ReadAllBytes(file), BackupJsonContext.Default.BackupManifest);
+            return manifest?.Files.All(f => f is not null && IsFileName(f.Name)) == true ? manifest : null;
         }
         catch (System.Text.Json.JsonException)
         {
             return null;
         }
     }
+
+    private static bool IsFileName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0;
 
     private static BackupManifestState ManifestState(string folder)
     {

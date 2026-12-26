@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MaxPlanner.Infrastructure.Persistence;
+using MaxPlanner.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MaxPlanner.Infrastructure.Backup;
@@ -10,37 +11,62 @@ namespace MaxPlanner.Infrastructure.Backup;
 internal static class BackupWriter
 {
     public const string DatabaseFileName = "data.db";
+    public const string WalFileName = DatabaseFileName + "-wal";
     public const string ConfigurationFileName = "configuration.json";
 
-    /// <summary>
-    /// Copies the open dataset with the SQLite online backup API, plus <c>configuration.json</c> when present,
-    /// and a checksummed manifest, into <c>backups/&lt;yyyyMMddTHHmmssZ&gt;-&lt;kind&gt;</c>.
-    /// </summary>
+    /// <summary>Backs up the open dataset (see <see cref="Create(SqliteConnection, DataPaths, int, Guid, string, DateTimeOffset, string)"/>).</summary>
     /// <remarks>
-    /// The folder is assembled under <c>data/temp</c> and moved into <c>backups/</c> only when complete, so
-    /// a crash or failure never leaves a partial folder that looks like a backup. The copy reads one WAL
-    /// snapshot on a read-only connection, so concurrent commits are neither blocked nor half-copied.
+    /// The copy reads one WAL snapshot on a read-only connection, so concurrent commits are neither blocked nor half-copied.
     /// </remarks>
     /// <returns>The full path of the new backup folder.</returns>
     public static string Create(SqliteDataset dataset, string kind, DateTimeOffset utcNow, string appVersion)
     {
-        var paths = dataset.Paths;
+        using var source = dataset.Connections.OpenReader();
+        return Create(source, dataset.Paths, dataset.SchemaVersion, dataset.Id.Value, kind, utcNow, appVersion);
+    }
+
+    /// <summary>
+    /// Copies the database open on <paramref name="source"/> with the SQLite online backup API, plus
+    /// <c>configuration.json</c> when present, and a checksummed manifest, into
+    /// <c>backups/&lt;yyyyMMddTHHmmssZ&gt;-&lt;kind&gt;</c>.
+    /// </summary>
+    /// <param name="schemaVersion">The schema version the database has now, which the manifest records.</param>
+    /// <returns>The full path of the new backup folder.</returns>
+    public static string Create(SqliteConnection source, DataPaths paths, int schemaVersion, Guid datasetId, string kind, DateTimeOffset utcNow, string appVersion) =>
+        Write(paths, schemaVersion, datasetId, kind, utcNow, appVersion, staging =>
+        {
+            CopyDatabase(source, Path.Combine(staging, DatabaseFileName));
+            if (File.Exists(paths.ConfigurationFile))
+            {
+                File.Copy(paths.ConfigurationFile, Path.Combine(staging, ConfigurationFileName));
+            }
+        });
+
+    /// <summary>
+    /// Writes a backup folder of the files <paramref name="copyFiles"/> puts into the folder it is given, with their
+    /// checksummed manifest.
+    /// </summary>
+    /// <remarks>
+    /// The folder is assembled under <c>data/temp</c> and moved into <c>backups/</c> only when complete, so
+    /// a crash or failure never leaves a partial folder that looks like a backup.
+    /// </remarks>
+    /// <returns>The full path of the new backup folder.</returns>
+    public static string Write(DataPaths paths, int schemaVersion, Guid datasetId, string kind, DateTimeOffset utcNow, string appVersion, Action<string> copyFiles)
+    {
         var staging = Path.Combine(paths.TempDirectory, "backup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         try
         {
-            var databaseCopy = Path.Combine(staging, DatabaseFileName);
-            CopyDatabase(dataset, databaseCopy);
-            var files = new List<BackupManifestFile> { Describe(databaseCopy) };
-            if (File.Exists(paths.ConfigurationFile))
-            {
-                var configurationCopy = Path.Combine(staging, ConfigurationFileName);
-                File.Copy(paths.ConfigurationFile, configurationCopy);
-                files.Add(Describe(configurationCopy));
-            }
-
+            copyFiles(staging);
+            BackupManifestFile[] files =
+            [
+                .. Directory.GetFiles(staging)
+                    .OrderBy(f => Path.GetFileName(f) != DatabaseFileName)
+                    .ThenBy(f => f, StringComparer.Ordinal)
+                    .Select(Describe),
+            ];
             var manifest = new BackupManifest(
-                BackupManifest.CurrentFormatVersion, appVersion, dataset.SchemaVersion, dataset.Id.Value, kind, utcNow.ToUniversalTime(), files);
+                BackupManifest.CurrentFormatVersion, appVersion, schemaVersion, datasetId, kind, utcNow.ToUniversalTime(), files);
             File.WriteAllBytes(Path.Combine(staging, BackupManifest.FileName), JsonSerializer.SerializeToUtf8Bytes(manifest, BackupJsonContext.Default.BackupManifest));
 
             Directory.CreateDirectory(paths.BackupsDirectory);
@@ -56,10 +82,10 @@ internal static class BackupWriter
     }
 
     /// <summary>The folder-name timestamp, which sorts chronologically as text.</summary>
-    public static string Stamp(DateTimeOffset utcNow) =>
+    private static string Stamp(DateTimeOffset utcNow) =>
         utcNow.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
 
-    private static void CopyDatabase(SqliteDataset dataset, string destinationFile)
+    private static void CopyDatabase(SqliteConnection source, string destinationFile)
     {
         var destinationConnection = new SqliteConnectionStringBuilder
         {
@@ -68,7 +94,6 @@ internal static class BackupWriter
             Pooling = false,
         }.ToString();
 
-        using (var source = dataset.Connections.OpenReader())
         using (var destination = new SqliteConnection(destinationConnection))
         {
             destination.Open();

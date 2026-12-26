@@ -131,7 +131,7 @@ internal sealed class RecordLoader(SqliteConnection connection, SqliteTransactio
                         links.TryGetValue(id, out var crId) ? crId : null,
                         StorageJson.ReadPreserved(reader.GetNullableString(11), Table),
                         reader.GetUtc(12, Table, "created_at_utc"),
-                        reader.GetUtc(13, Table, "updated_at_utc"),
+                        reader.GetUpdatedUtc(12, 13, Table),
                         reader.GetInt64(14)),
                     Table,
                     "row"));
@@ -167,7 +167,7 @@ internal sealed class RecordLoader(SqliteConnection connection, SqliteTransactio
                     Require(LongText.CreateOptional(reader.GetNullableString(6), "Notes"), Table, "notes"),
                     reader.GetInt64(7),
                     reader.GetUtc(8, Table, "created_at_utc"),
-                    reader.GetUtc(9, Table, "updated_at_utc"),
+                    reader.GetUpdatedUtc(8, 9, Table),
                     reader.GetInt64(10)),
                 Table,
                 "row"));
@@ -213,7 +213,7 @@ internal sealed class RecordLoader(SqliteConnection connection, SqliteTransactio
                     new CrStatusId(reader.GetGuid(5, Table, "status_id")),
                     StorageJson.ReadPreserved(reader.GetNullableString(17), Table),
                     reader.GetUtc(14, Table, "created_at_utc"),
-                    reader.GetUtc(15, Table, "updated_at_utc"),
+                    reader.GetUpdatedUtc(14, 15, Table),
                     reader.GetInt64(16)),
                 Table,
                 "row"));
@@ -285,7 +285,7 @@ internal sealed class RecordLoader(SqliteConnection connection, SqliteTransactio
                         reader.GetDate(7, Table, "completed_on"),
                         reader.GetInt64(8),
                         reader.GetUtc(9, Table, "created_at_utc"),
-                        reader.GetUtc(10, Table, "updated_at_utc"),
+                        reader.GetUpdatedUtc(9, 10, Table),
                         reader.GetInt64(11)),
                     Table,
                     "row"));
@@ -311,7 +311,7 @@ internal sealed class RecordLoader(SqliteConnection connection, SqliteTransactio
                     reader.GetFlag(2),
                     reader.GetInt64(3),
                     reader.GetUtc(4, Table, "created_at_utc"),
-                    reader.GetUtc(5, Table, "updated_at_utc"),
+                    reader.GetUpdatedUtc(4, 5, Table),
                     reader.GetInt64(6)),
                 Table,
                 "row"));

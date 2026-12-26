@@ -34,25 +34,34 @@ internal sealed class FakeRecoveryActions : IRecoveryActions
 {
     public CreateDatasetOutcome NextCreateOutcome { get; set; } = CreateDatasetOutcome.Created;
 
+    /// <summary>Thrown by every asynchronous action, for a defect behind the recovery page.</summary>
+    public Exception? Failure { get; set; }
+
     public int CreateCount { get; private set; }
 
     public int RetryCount { get; private set; }
 
     public int CloseCount { get; private set; }
 
+    public Task<RecoveryRestoreOutcome> FinishInterruptedRestoreAsync() => Result(RecoveryRestoreOutcome.Completed);
+
+    public Task<RecoveryRestoreOutcome> RestoreFromBackupAsync() => Result(RecoveryRestoreOutcome.Completed);
+
     public Task<CreateDatasetOutcome> CreateNewDatasetAsync()
     {
         CreateCount++;
-        return Task.FromResult(NextCreateOutcome);
+        return Result(NextCreateOutcome);
     }
 
     public Task RetryOpenAsync()
     {
         RetryCount++;
-        return Task.CompletedTask;
+        return Result(true);
     }
 
     public void CloseApp() => CloseCount++;
+
+    private Task<T> Result<T>(T value) => Failure is { } failure ? Task.FromException<T>(failure) : Task.FromResult(value);
 }
 
 /// <summary>Preferences kept in memory; <see cref="Updates"/> counts saves the app would schedule.</summary>

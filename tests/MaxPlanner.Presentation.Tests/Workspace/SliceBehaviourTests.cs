@@ -1,3 +1,4 @@
+using System.Reactive.Concurrency;
 using System.ComponentModel;
 using System.Reflection;
 using AwesomeAssertions;
@@ -146,6 +147,33 @@ public sealed class SliceBehaviourTests
 
         workspace.Context.IsEditingBlocked.Should().BeFalse();
         workspace.SaveStatus.State.Should().Be(SaveState.Idle);
+    }
+
+    [Fact]
+    [Trait("Req", "T-07")]
+    public void A_resync_that_ends_during_the_pause_does_not_end_the_pause()
+    {
+        using var h = new StoreHarness().StartWith(Snapshot(5));
+        var ui = new ImmediateUiDispatcher();
+        using var workspace = new WorkspaceViewModel(h.Store, UseCasesOver(new RefusingCoordinator()), new DispatcherQueueScheduler(ui), ui, new FakeStrings(), h.Clock);
+        using var shell = new ShellViewModel(new FakeStrings(), new FakeDataFolder(), new FakePreferencesStore());
+        using var attached = shell.AttachStore(h.Store, ImmediateScheduler.Instance);
+        shell.AttachWorkspace(workspace);
+        shell.PauseEditingAsync().IsCompleted.Should().BeTrue("no command is running");
+
+        h.Publish(Change(7));
+        h.CompleteLoad(Snapshot(7));
+
+        (shell.IsResyncing, shell.IsEditingBlocked, workspace.Context.IsEditingBlocked).Should().Be((false, true, true));
+
+        // One that is still running at the end of the pause keeps editing blocked.
+        h.Publish(Change(9));
+        shell.ResumeEditing();
+        (shell.IsEditingBlocked, workspace.Context.IsEditingBlocked).Should().Be((true, true));
+
+        h.CompleteLoad(Snapshot(9));
+        (shell.IsEditingBlocked, workspace.Context.IsEditingBlocked).Should().Be((false, false));
+        shell.DetachWorkspace();
     }
 
     [Fact]

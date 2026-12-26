@@ -5,6 +5,7 @@ using MaxPlanner.Application.Common;
 using MaxPlanner.Application.Preferences;
 using MaxPlanner.Presentation.Shell;
 using MaxPlanner.Presentation.Tests.Testing;
+using MaxPlanner.Presentation.Workspace;
 using static MaxPlanner.Presentation.Tests.Testing.Records;
 
 namespace MaxPlanner.Presentation.Tests.Shell;
@@ -152,6 +153,69 @@ public sealed class ShellViewModelTests
         h.Status.Should().Be(Presentation.Common.Store.ProjectionStatus.Resyncing);
         shell.IsEditingBlocked.Should().BeTrue();
         shell.IsResyncing.Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Req", "T-07")]
+    public void Pausing_for_a_restore_blocks_new_commands_waits_for_the_running_one_and_can_be_resumed()
+    {
+        using var h = WorkspaceHarness.Create();
+        var shell = NewShell();
+        using var attached = shell.AttachStore(h.Store, ImmediateScheduler.Instance);
+        shell.AttachWorkspace(h.Workspace);
+        var context = h.Workspace.Context;
+        var hold = h.Coordinator.HoldNext();
+        var running = context.Commands.RunAsync(AddTodo("Running"));
+        h.Settle();
+
+        var paused = shell.PauseEditingAsync();
+        h.Settle();
+
+        paused.IsCompleted.Should().BeFalse("a command is still running");
+        (shell.IsEditingBlocked, context.IsEditingBlocked, shell.State).Should().Be((true, true, ShellState.Ready));
+        h.Await(context.Commands.RunAsync(AddTodo("Late"))).Status.Should().Be(CommandRunStatus.Blocked);
+
+        hold.SetResult();
+        h.Await(paused);
+        h.Dataset.Coordinator.LastPublishedSequence.Should().Be(1, "the running command committed before the backup may start");
+        h.Await(running).IsSuccess.Should().BeTrue();
+
+        shell.ResumeEditing();
+
+        (shell.IsEditingBlocked, context.IsEditingBlocked).Should().Be((false, false));
+        h.Await(context.Commands.RunAsync(AddTodo("After"))).IsSuccess.Should().BeTrue();
+        shell.DetachWorkspace();
+
+        CommandRequest<long> AddTodo(string text) => new("Record_GeneralTodo", op => h.UseCases.GeneralTodos.AddGeneralTodo.ExecuteAsync(
+            new Application.Checklists.AddGeneralTodoCommand(op, new Domain.Identifiers.GeneralTodoId(Guid.NewGuid()), text), CancellationToken.None));
+    }
+
+    [Fact]
+    public void Resuming_while_the_app_closes_keeps_editing_blocked()
+    {
+        using var h = WorkspaceHarness.Create();
+        var shell = NewShell();
+        shell.AttachWorkspace(h.Workspace);
+        h.Await(shell.PauseEditingAsync());
+
+        shell.BeginShutdown();
+        shell.ResumeEditing();
+
+        (shell.IsEditingBlocked, h.Workspace.Context.IsEditingBlocked).Should().Be((true, true));
+        shell.DetachWorkspace();
+    }
+
+    [Fact]
+    public void The_dataset_opened_after_a_restore_can_be_edited()
+    {
+        using var h = new StoreHarness().StartWith(Snapshot(1));
+        var shell = NewShell();
+        shell.PauseEditingAsync().IsCompleted.Should().BeTrue();
+        shell.BeginDatasetReplacement();
+
+        using var attached = shell.AttachStore(h.Store, ImmediateScheduler.Instance);
+
+        shell.IsEditingBlocked.Should().BeFalse();
     }
 
     [Theory]

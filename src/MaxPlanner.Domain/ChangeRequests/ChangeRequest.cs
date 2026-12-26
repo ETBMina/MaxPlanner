@@ -240,7 +240,7 @@ public sealed record ChangeRequest
         CustomValues = content.CustomValues.ToDictionary().AsReadOnly(),
     };
 
-    private ChangeRequest Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = nowUtc, Revision = Revision + 1 };
+    private ChangeRequest Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = StoredRecord.NextUpdate(UpdatedAtUtc, nowUtc), Revision = Revision + 1 };
 }
 
 public enum PlannedEndpoint

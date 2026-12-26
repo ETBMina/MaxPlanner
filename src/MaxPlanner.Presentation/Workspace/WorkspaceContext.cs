@@ -1,4 +1,5 @@
 using System.Reactive.Concurrency;
+using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MaxPlanner.Application.Preferences;
@@ -25,6 +26,8 @@ public sealed partial class WorkspaceContext : ObservableObject, IAnnouncer
     private TaskFilterScopeViewModel? _taskFilters;
     private CrFilterScopeViewModel? _crFilters;
     private PullRequestCommands? _pullRequests;
+    private int _runningWrites;
+    private TaskCompletionSource? _writesFinished;
 
     /// <param name="urlLauncher">Opens design links (B-02.11); null opens nothing (tests, no window).</param>
     /// <param name="azureDevOps">The pull request client and token store (ADR 0031); null calls nothing (tests).</param>
@@ -130,7 +133,7 @@ public sealed partial class WorkspaceContext : ObservableObject, IAnnouncer
     public DrillDownNavigator Navigator { get; } = new();
 
     /// <summary>
-    /// T-07: true while the store is not Ready (loading, resyncing, faulted) or the app is closing. Editors
+    /// T-07: true while the store is not Ready (loading, resyncing, faulted), a restore is starting, or the app is closing. Editors
     /// must not start a command then, because the displayed revisions may be behind the database.
     /// </summary>
     [ObservableProperty]
@@ -159,6 +162,29 @@ public sealed partial class WorkspaceContext : ObservableObject, IAnnouncer
     public void RequestAzureDevOpsSettings() => AzureDevOpsSettingsRequested?.Invoke(this, EventArgs.Empty);
 
     public void RequestExportView(global::MaxPlanner.Application.Transfer.ViewExportScope view) => ExportViewRequested?.Invoke(this, view);
+
+    /// <summary>
+    /// Counts a write to the dataset until the returned value is disposed. Every write is counted, by the command runner or
+    /// by the import, so <see cref="WhenWritesFinishedAsync"/> can wait for it. Check <see cref="IsEditingBlocked"/> first.
+    /// </summary>
+    internal IDisposable BeginWrite()
+    {
+        _runningWrites++;
+        return Disposable.Create(() =>
+        {
+            if (--_runningWrites == 0)
+            {
+                _writesFinished?.TrySetResult();
+                _writesFinished = null;
+            }
+        });
+    }
+
+    /// <summary>Completes when no write is running. Block editing first, so no new one starts.</summary>
+    internal Task WhenWritesFinishedAsync() =>
+        _runningWrites == 0
+            ? Task.CompletedTask
+            : (_writesFinished ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
     /// <summary>Disposes the filter scopes; the workspace calls it when the dataset closes.</summary>
     internal void DisposeFilters()

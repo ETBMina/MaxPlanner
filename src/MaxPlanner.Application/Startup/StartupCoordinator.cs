@@ -169,9 +169,11 @@ public sealed partial class StartupCoordinator : IDisposable
     }
 
     /// <summary>
-    /// T-09 / ADR 0015 restore from Settings › Data: a restore-safety backup of the open dataset, then the T-06.6 close
-    /// (pages, store, drained writer), the marker-guarded swap, and a normal reopen with a full projection load. The
-    /// outcome is reported in the shell, because the page that asked belonged to the closed session.
+    /// T-09 / ADR 0015 restore from Settings › Data: editing is blocked and running commands finish, so the restore-safety
+    /// backup of the open dataset holds every commit; then the T-06.6 close (pages, store, drained writer), the
+    /// marker-guarded swap, and a normal reopen with a full projection load. The outcome is reported in the shell, because
+    /// the page that asked belonged to the closed session. Without a safety backup nothing is replaced and the open
+    /// session continues.
     /// </summary>
     private async Task<RestoreRunResult> RestoreAsync(IStagedRestore staged)
     {
@@ -180,7 +182,7 @@ public sealed partial class StartupCoordinator : IDisposable
             return RestoreRunResult.NotStarted;
         }
 
-        var safety = await Task.Run(() => session.Backups.Create(BackupKind.RestoreSafety, _time.GetUtcNow()));
+        var safety = await CreateRestoreSafetyBackupAsync(session);
         if (!safety.IsSuccess)
         {
             // No safety backup, no restore: the current data stays open and untouched.
@@ -208,6 +210,26 @@ public sealed partial class StartupCoordinator : IDisposable
         await GuardAsync(() => OpenAsync(allowFirstRun: false));
         _shell.ReportDataNotice(swapped ? DataNotice.RestoreDone : DataNotice.RestoreRolledBack, safety.Value);
         return swapped ? RestoreRunResult.Restored : RestoreRunResult.RolledBack;
+    }
+
+    /// <summary>Leaves editing paused only after a successful backup; the close of the session follows.</summary>
+    private async Task<AppResult<string>> CreateRestoreSafetyBackupAsync(IDatasetSession session)
+    {
+        var isBackedUp = false;
+        try
+        {
+            await _shell.PauseEditingAsync();
+            var safety = await Task.Run(() => session.Backups.Create(BackupKind.RestoreSafety, _time.GetUtcNow()));
+            isBackedUp = safety.IsSuccess;
+            return safety;
+        }
+        finally
+        {
+            if (!isBackedUp)
+            {
+                _shell.ResumeEditing();
+            }
+        }
     }
 
     private async Task CloseSessionAsync()

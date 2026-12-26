@@ -71,6 +71,18 @@ internal static class SqlValues
             : throw new CorruptStoredDataException(table, column, "timestamp out of range");
     }
 
+    /// <summary>
+    /// The <c>updated_at_utc</c> column, never earlier than <c>created_at_utc</c>. Earlier app versions stored the raw
+    /// clock, so a record changed after the PC clock was moved back has an earlier update time. That order carries no
+    /// data, so the row is loaded with its creation time instead of being reported as corrupt.
+    /// </summary>
+    public static DateTimeOffset GetUpdatedUtc(this SqliteDataReader reader, int createdOrdinal, int updatedOrdinal, string table)
+    {
+        var created = reader.GetUtc(createdOrdinal, table, "created_at_utc");
+        var updated = reader.GetUtc(updatedOrdinal, table, "updated_at_utc");
+        return updated < created ? created : updated;
+    }
+
     public static DateOnly? GetDate(this SqliteDataReader reader, int ordinal, string table, string column)
     {
         if (reader.IsDBNull(ordinal))

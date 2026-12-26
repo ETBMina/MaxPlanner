@@ -31,6 +31,8 @@ public sealed class WorkspaceViewModel : IDisposable
     private SettingsPageViewModel? _settings;
     private readonly SettingsServices? _settingsServices;
     private bool _isClosing;
+    private bool _isEditingPaused;
+    private bool _isStoreBlockingEdits = true;
     private bool _isDisposed;
 
     public WorkspaceViewModel(
@@ -90,7 +92,25 @@ public sealed class WorkspaceViewModel : IDisposable
     public void BeginClose()
     {
         _isClosing = true;
-        Context.IsEditingBlocked = true;
+        UpdateEditingBlocked();
+    }
+
+    /// <summary>
+    /// A restore is starting (ADR 0015): blocks new commands and completes when the running ones have finished, so the
+    /// safety backup holds every commit. <see cref="ResumeEditing"/> ends the pause.
+    /// </summary>
+    public Task PauseEditingAsync()
+    {
+        _isEditingPaused = true;
+        UpdateEditingBlocked();
+        return Context.WhenWritesFinishedAsync();
+    }
+
+    /// <summary>The restore did not start: editing is allowed again, unless the store or the closing app blocks it.</summary>
+    public void ResumeEditing()
+    {
+        _isEditingPaused = false;
+        UpdateEditingBlocked();
     }
 
     public void Dispose()
@@ -188,7 +208,10 @@ public sealed class WorkspaceViewModel : IDisposable
 
     private void OnStoreState(ProjectionState state)
     {
-        Context.IsEditingBlocked = _isClosing || state.IsEditingBlocked;
+        _isStoreBlockingEdits = state.IsEditingBlocked;
+        UpdateEditingBlocked();
         SaveStatus.SetResyncing(state.Status == ProjectionStatus.Resyncing);
     }
+
+    private void UpdateEditingBlocked() => Context.IsEditingBlocked = _isClosing || _isEditingPaused || _isStoreBlockingEdits;
 }

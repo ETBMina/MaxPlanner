@@ -112,5 +112,5 @@ public sealed record ReviewItem
     private static ReviewContent Normalize(ReviewContent content) =>
         content with { Services = [.. content.Services.DistinctBy(s => s.Value, StringComparer.OrdinalIgnoreCase)] };
 
-    private ReviewItem Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = nowUtc, Revision = Revision + 1 };
+    private ReviewItem Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = StoredRecord.NextUpdate(UpdatedAtUtc, nowUtc), Revision = Revision + 1 };
 }

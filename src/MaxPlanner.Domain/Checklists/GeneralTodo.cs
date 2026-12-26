@@ -66,5 +66,5 @@ public sealed record GeneralTodo
 
     public GeneralTodo MoveTo(long rank, DateTimeOffset nowUtc) => (this with { Rank = rank }).Touch(nowUtc);
 
-    private GeneralTodo Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = nowUtc, Revision = Revision + 1 };
+    private GeneralTodo Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = StoredRecord.NextUpdate(UpdatedAtUtc, nowUtc), Revision = Revision + 1 };
 }

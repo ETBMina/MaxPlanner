@@ -122,6 +122,10 @@
   <data name="Recovery_CreateAlreadyExists" xml:space="preserve">
     <value>A database file appeared in the data folder, so nothing was created or overwritten. Exit and open Max Planner again to use that file.</value>
   </data>
+  <data name="Recovery_UnexpectedError" xml:space="preserve">
+    <value>This action stopped because of an unexpected error. Try again, or open the data folder: the log there has details.</value>
+    <comment>Recovery page error when an action fails with an unexpected exception (T-09).</comment>
+  </data>
   <data name="Recovery_CreateFailed" xml:space="preserve">
     <value>The new dataset couldn't be created, and nothing was changed. Check that the drive has free space and is still connected, then try again.</value>
   </data>

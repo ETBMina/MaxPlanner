@@ -69,6 +69,11 @@ public static class RestoreService
     public const string PhaseCommitted = "committed";
 
     /// <summary>Copies the backup's database into <c>data/temp/restore-&lt;id&gt;/staging</c> and runs every check on the copy.</summary>
+    /// <remarks>
+    /// A raw safety copy may list a <c>data.db-wal</c> that holds commits the database file does not have yet. It is staged
+    /// and verified too, and SQLite writes it into the staged database before the checks, so the swap still moves one
+    /// self-contained file. The backup folder itself is only read.
+    /// </remarks>
     public static RestoreValidation Validate(DataPaths paths, string backupFolder, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paths);
@@ -78,24 +83,34 @@ public static class RestoreService
         var staged = Path.Combine(staging, BackupWriter.DatabaseFileName);
         var checks = new List<RestoreCheck>();
         var manifest = BackupCatalog.ReadManifest(backupFolder);
-        var entry = manifest?.Files.FirstOrDefault(f => f.Name == BackupWriter.DatabaseFileName);
-        var source = Path.Combine(backupFolder, BackupWriter.DatabaseFileName);
-        checks.Add(new RestoreCheck(RestoreCheckKind.Manifest, manifest is not null && entry is not null && File.Exists(source)));
+        var files = manifest?.Files.Where(f => f.Name is BackupWriter.DatabaseFileName or BackupWriter.WalFileName).ToList() ?? [];
+        checks.Add(new RestoreCheck(
+            RestoreCheckKind.Manifest,
+            files.Any(f => f.Name == BackupWriter.DatabaseFileName) && files.All(f => File.Exists(Path.Combine(backupFolder, f.Name)))));
         if (!checks[^1].Passed)
         {
             return new RestoreValidation(backupFolder, restoreFolder, staged, checks, null, 0, null, null, null);
         }
 
         Directory.CreateDirectory(staging);
-        File.Copy(source, staged);
-        cancellationToken.ThrowIfCancellationRequested();
-        var sha = Sha256(staged);
-        checks.Add(new RestoreCheck(RestoreCheckKind.Checksums, string.Equals(sha, entry!.Sha256, StringComparison.OrdinalIgnoreCase) && new FileInfo(staged).Length == entry.Length));
-        if (!checks[^1].Passed)
+        foreach (var file in files)
         {
-            return new RestoreValidation(backupFolder, restoreFolder, staged, checks, sha, 0, manifest!.DatasetId, manifest.CreatedAtUtc, manifest.Kind);
+            File.Copy(Path.Combine(backupFolder, file.Name), Path.Combine(staging, file.Name));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        checks.Add(new RestoreCheck(RestoreCheckKind.Checksums, files.All(f => Matches(Path.Combine(staging, f.Name), f))));
+        if (checks[^1].Passed && files.Any(f => f.Name == BackupWriter.WalFileName) && !TryMergeWal(staged))
+        {
+            checks.Add(new RestoreCheck(RestoreCheckKind.Integrity, false));
+        }
+
+        if (!checks[^1].Passed)
+        {
+            return new RestoreValidation(backupFolder, restoreFolder, staged, checks, null, 0, manifest!.DatasetId, manifest.CreatedAtUtc, manifest.Kind);
+        }
+
+        var sha = Sha256(staged);
         var version = 0;
         Guid? datasetId = null;
         var readOnly = new SqliteConnectionStringBuilder { DataSource = staged, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
@@ -138,7 +153,9 @@ public static class RestoreService
 
     /// <summary>
     /// A raw copy of the current database files for a restore from the recovery page, when the dataset cannot be opened
-    /// for an online backup. The folder gets a manifest with checksums so it is listed like any safety backup.
+    /// for an online backup. The files are only copied, never opened with SQLite, because opening could change or remove an
+    /// original; <see cref="Validate"/> merges a copied WAL when the copy is restored. The folder gets a manifest with
+    /// checksums so it is listed like any safety backup.
     /// </summary>
     /// <returns>The safety folder, or null when there was no database file to keep.</returns>
     public static string? CreateRawSafetyCopy(DataPaths paths, DateTimeOffset utcNow, string appVersion)
@@ -150,27 +167,13 @@ public static class RestoreService
             return null;
         }
 
-        var staging = Path.Combine(paths.TempDirectory, "backup-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(staging);
-        var described = new List<BackupManifestFile>();
-        foreach (var file in files)
+        return BackupWriter.Write(paths, schemaVersion: 0, Guid.Empty, BackupKinds.RestoreSafety, utcNow, appVersion, staging =>
         {
-            var copy = Path.Combine(staging, Path.GetFileName(file));
-            File.Copy(file, copy);
-            described.Add(new BackupManifestFile(Path.GetFileName(copy), new FileInfo(copy).Length, Sha256(copy)));
-        }
-
-        var manifest = new BackupManifest(BackupManifest.CurrentFormatVersion, appVersion, 0, Guid.Empty, BackupKinds.RestoreSafety, utcNow.ToUniversalTime(), described);
-        File.WriteAllBytes(Path.Combine(staging, BackupManifest.FileName), JsonSerializer.SerializeToUtf8Bytes(manifest, BackupJsonContext.Default.BackupManifest));
-        Directory.CreateDirectory(paths.BackupsDirectory);
-        var destination = Path.Combine(paths.BackupsDirectory, $"{BackupWriter.Stamp(utcNow)}-{BackupKinds.RestoreSafety}");
-        for (var suffix = 2; Directory.Exists(destination); suffix++)
-        {
-            destination = Path.Combine(paths.BackupsDirectory, string.Create(CultureInfo.InvariantCulture, $"{BackupWriter.Stamp(utcNow)}-{BackupKinds.RestoreSafety}-{suffix}"));
-        }
-
-        Directory.Move(staging, destination);
-        return destination;
+            foreach (var file in files)
+            {
+                File.Copy(file, Path.Combine(staging, Path.GetFileName(file)));
+            }
+        });
     }
 
     /// <summary>
@@ -205,9 +208,6 @@ public static class RestoreService
             }
 
             WriteMarker(paths, marker with { Phase = PhaseCommitted });
-            File.Delete(paths.RestoreMarkerFile);
-            TryDeleteDirectory(validation.RestoreFolder);
-            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -220,6 +220,11 @@ public static class RestoreService
 
             throw;
         }
+
+        // Committed: from here the restore is only ever finished, never rolled back.
+        File.Delete(paths.RestoreMarkerFile);
+        TryDeleteDirectory(validation.RestoreFolder);
+        return true;
     }
 
     /// <summary>
@@ -249,7 +254,7 @@ public static class RestoreService
 
         try
         {
-            if (marker.Phase == PhaseCommitted || (File.Exists(paths.DatabaseFile) && Verifies(paths.DatabaseFile, marker.DatabaseSha256)))
+            if (File.Exists(paths.DatabaseFile) && (marker.Phase == PhaseCommitted || Verifies(paths.DatabaseFile, marker.DatabaseSha256)))
             {
                 return Finish(paths, marker, RestoreRecoveryOutcome.RolledForward);
             }
@@ -278,6 +283,7 @@ public static class RestoreService
         return outcome;
     }
 
+    /// <summary>Moves <c>data.db</c> first, then its side files; <see cref="RollBack"/> relies on that order.</summary>
     private static void MoveCurrentToPrevious(DataPaths paths, string previous)
     {
         Directory.CreateDirectory(previous);
@@ -295,22 +301,35 @@ public static class RestoreService
         }
     }
 
+    /// <summary>Puts the original files back from <c>previous/</c>. An original is never deleted, whatever step was interrupted.</summary>
+    /// <remarks>
+    /// <c>data.db</c> is the first file moved to <c>previous/</c> and the last one moved back, and the restored copy comes in
+    /// only after every original moved away. So while <c>previous/</c> holds <c>data.db</c>, a <c>data.db</c> in
+    /// <c>data/</c> is the restored copy and the side files beside it are its own; without one, the side files still in
+    /// <c>data/</c> are originals and stay.
+    /// </remarks>
+    /// <returns>True when the originals are back; false when that failed or cannot be told.</returns>
     private static bool RollBack(DataPaths paths, string previous)
     {
         try
         {
+            var originals = DatabaseFiles(previous).Where(File.Exists).Reverse().ToList();
             if (!File.Exists(Path.Combine(previous, BackupWriter.DatabaseFileName)))
             {
-                // Nothing was moved away yet, so data/ still holds the original files.
-                return File.Exists(paths.DatabaseFile);
+                // Nothing was moved away yet, or everything is back. A side file alone in previous/ belongs to a data.db
+                // that cannot be identified, so nothing is guessed.
+                return originals.Count == 0 && File.Exists(paths.DatabaseFile);
             }
 
-            foreach (var file in DatabaseFiles(paths.DataDirectory).Where(File.Exists))
+            if (File.Exists(paths.DatabaseFile))
             {
-                File.Delete(file);
+                foreach (var file in DatabaseFiles(paths.DataDirectory).Where(File.Exists).Reverse())
+                {
+                    File.Delete(file);
+                }
             }
 
-            foreach (var file in DatabaseFiles(previous).Where(File.Exists))
+            foreach (var file in originals)
             {
                 File.Move(file, Path.Combine(paths.DataDirectory, Path.GetFileName(file)));
             }
@@ -345,6 +364,27 @@ public static class RestoreService
     }
 
     private static bool Verifies(string file, string sha) => string.Equals(Sha256(file), sha, StringComparison.OrdinalIgnoreCase);
+
+    private static bool Matches(string file, BackupManifestFile entry) => new FileInfo(file).Length == entry.Length && Verifies(file, entry.Sha256);
+
+    /// <summary>
+    /// Writes the commits of a staged <c>data.db-wal</c> into the staged database and removes the WAL: leaving WAL mode
+    /// recovers and checkpoints it first.
+    /// </summary>
+    /// <returns>False when SQLite cannot read the files; the backup is then damaged.</returns>
+    private static bool TryMergeWal(string database)
+    {
+        try
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
+            connection.Open();
+            return Single(connection, "PRAGMA journal_mode = DELETE;") == "delete";
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
+    }
 
     private static string Sha256(string file)
     {
@@ -421,6 +461,7 @@ public static class RestoreService
 /// <param name="DatabaseSha256">The checksum the restored <c>data.db</c> must have.</param>
 public sealed record RestoreMarker(string Phase, string RestoreFolder, string StagedDatabase, string PreviousFolder, string DatabaseSha256, DateTimeOffset CreatedAtUtc);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(RestoreMarker))]
 internal sealed partial class RestoreJsonContext : JsonSerializerContext;

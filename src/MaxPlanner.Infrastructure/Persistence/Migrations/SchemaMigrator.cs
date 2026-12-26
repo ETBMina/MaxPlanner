@@ -1,5 +1,6 @@
 using System.Globalization;
 using MaxPlanner.Application.Common;
+using MaxPlanner.Infrastructure.Backup;
 using MaxPlanner.Infrastructure.Persistence.Mapping;
 using MaxPlanner.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
@@ -42,11 +43,13 @@ internal sealed class SchemaMigrator
 
     /// <summary>
     /// Applies every migration above <paramref name="currentVersion"/>, each in its own transaction. An
-    /// existing dataset (version ≥ 1) is first copied with the online backup API into
-    /// <c>backups/&lt;utc&gt;-migration-safety/</c>; a failed step rolls back and leaves that copy.
+    /// existing dataset (version ≥ 1) is first backed up at its current version into
+    /// <c>backups/&lt;utc&gt;-migration-safety/</c> (ADR 0015), so it can be restored; a failed step rolls back and
+    /// leaves that backup.
     /// </summary>
     /// <param name="currentVersion">Must not exceed <see cref="SupportedVersion"/>; the caller refuses newer files first.</param>
-    public MigrationResult Migrate(SqliteConnection writer, int currentVersion, DataPaths paths, DateTimeOffset utcNow)
+    /// <param name="appVersion">Written into the safety backup's manifest.</param>
+    public MigrationResult Migrate(SqliteConnection writer, int currentVersion, DataPaths paths, DateTimeOffset utcNow, string appVersion)
     {
         if (currentVersion > SupportedVersion)
         {
@@ -63,9 +66,9 @@ internal sealed class SchemaMigrator
         {
             try
             {
-                backup = SafetyBackup.Create(writer, paths.BackupsDirectory, utcNow, "migration-safety");
+                backup = BackupWriter.Create(writer, paths, currentVersion, ReadDatasetId(writer), BackupKinds.MigrationSafety, utcNow, appVersion);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or CorruptStoredDataException)
             {
                 // T-09: never migrate without the safety copy.
                 PersistenceLog.SafetyBackupFailed(_logger, currentVersion, ex);
@@ -90,6 +93,16 @@ internal sealed class SchemaMigrator
         }
 
         return new(null, backup);
+    }
+
+    private static Guid ReadDatasetId(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT dataset_id FROM app_metadata WHERE id = 1;";
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? reader.GetGuid(0, "app_metadata", "dataset_id")
+            : throw new CorruptStoredDataException("app_metadata", "id", "row missing");
     }
 
     private static void RunStep(SqliteConnection writer, SchemaMigration migration, DateTimeOffset utcNow)

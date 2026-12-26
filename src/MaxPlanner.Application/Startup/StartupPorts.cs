@@ -96,6 +96,15 @@ public interface IStartupShell
     /// <summary>An unexpected startup failure with no automatic retry.</summary>
     void ShowUnexpectedFailure();
 
+    /// <summary>
+    /// A restore is starting: blocks new edits in the open pages and completes when every running command has finished.
+    /// Followed by <see cref="ResumeEditing"/> or <see cref="BeginDatasetReplacement"/>.
+    /// </summary>
+    Task PauseEditingAsync();
+
+    /// <summary>The restore did not start: the open session continues normally.</summary>
+    void ResumeEditing();
+
     /// <summary>A restore closes the dataset: edits stop and the shell shows the starting state until it reopens.</summary>
     void BeginDatasetReplacement();
 

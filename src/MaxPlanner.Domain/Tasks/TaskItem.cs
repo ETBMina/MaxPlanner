@@ -538,5 +538,5 @@ public sealed record TaskItem
     private DomainError? EnsureEditable() =>
         IsArchived ? new DomainError(DomainErrorCodes.ArchivedReadOnly) : null;
 
-    private TaskItem Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = nowUtc, Revision = Revision + 1 };
+    private TaskItem Touch(DateTimeOffset nowUtc) => this with { UpdatedAtUtc = StoredRecord.NextUpdate(UpdatedAtUtc, nowUtc), Revision = Revision + 1 };
 }

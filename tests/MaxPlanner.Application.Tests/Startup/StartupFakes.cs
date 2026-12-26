@@ -217,6 +217,9 @@ internal sealed class FakeRestoreOperations(CallLog log, FakeDatasetStorage stor
 
 internal sealed class FakeDatasetBackups(CallLog log) : IDatasetBackups
 {
+    /// <summary>Thrown by <see cref="Create"/>, for a defect while the backup is written.</summary>
+    public Exception? CreateFailure { get; set; }
+
     public AppResult<string> CreateResult { get; set; } = AppResult.Success(@"C:\data\backups\20261111T090000Z-restore-safety");
 
     public (BackupKind Kind, DateTimeOffset UtcNow)? Created { get; private set; }
@@ -232,7 +235,7 @@ internal sealed class FakeDatasetBackups(CallLog log) : IDatasetBackups
     {
         log.Add($"backups.create:{kind}");
         Created = (kind, utcNow);
-        return CreateResult;
+        return CreateFailure is null ? CreateResult : throw CreateFailure;
     }
 
     public Task<DailyBackupReport> RunDailyAsync(CancellationToken cancellationToken)
@@ -358,6 +361,17 @@ internal sealed class FakeStartupShell(CallLog log) : IStartupShell
         Record("shell.failed");
         HasFailed = true;
     }
+
+    /// <summary>What a running command holds up; the default has none running.</summary>
+    public Task RunningCommands { get; set; } = Task.CompletedTask;
+
+    public Task PauseEditingAsync()
+    {
+        Record("shell.pause-editing");
+        return RunningCommands;
+    }
+
+    public void ResumeEditing() => Record("shell.resume-editing");
 
     public void BeginDatasetReplacement()
     {
