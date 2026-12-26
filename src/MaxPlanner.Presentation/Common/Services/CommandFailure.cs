@@ -62,6 +62,7 @@ public static class CommandErrorText
             DomainErrorCodes.TooLong => strings.Format("Error_TooLong", field, error.Limit),
             DomainErrorCodes.TooManyItems => strings.Format("Error_TooManyItems", field, error.Limit),
             DomainErrorCodes.DateRangeInverted => strings.GetString("Error_DateRangeInverted"),
+            DomainErrorCodes.StartDateAfterRecordedEnd => strings.GetString("Error_StartDateAfterRecordedEnd"),
             DomainErrorCodes.ServiceRequiredWhenLinked => strings.GetString("Error_ServiceRequiredWhenLinked"),
             DomainErrorCodes.TitleNotAllowedWhenLinked => strings.GetString("Error_TitleInherited"),
             DomainErrorCodes.ArchivedReadOnly => strings.GetString("Error_ArchivedReadOnly"),

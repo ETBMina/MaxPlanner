@@ -172,7 +172,9 @@ public sealed partial class GridPageViewModel : ObservableObject, IPageViewModel
         // A person cell's typed text counts even when the flyout commits by Ctrl+Enter or light dismiss, before the
         // box loses focus (design §5.0).
         row.DraftTokens?.CommitText();
-        if (!row.IsDraftChanged())
+
+        // After an unknown outcome a draft put back to the original is still sent: the record may hold the earlier commit.
+        if (!row.IsDraftChanged() && !row.Retry.IsPending)
         {
             EndEdit(row);
             return true;
@@ -207,21 +209,24 @@ public sealed partial class GridPageViewModel : ObservableObject, IPageViewModel
         }
 
         var baseModel = row.BaseModel!;
+        var draft = row.DraftToSend;
         row.BeginSave();
 
         // The failure is shown at the cell, so nothing is announced. The editor closes only once the committed value is
         // displayed (T-07: show committed state only); the bound covers a row that leaves the list meanwhile, and a
         // resync replaces it with the committed value too.
-        var run = await _context.Commands.RunAsync(new CommandRequest<long>(
-            row.IsTask ? "Record_Task" : "Record_SubtaskCard",
-            operation => ExecuteAsync(row, column, baseModel, operation, customValues))
-        {
-            Operation = row.NextOperation(),
-            WhenDisplayed = outcome => Task.WhenAny(row.WaitForRevisionAsync(outcome.Value), Task.Delay(CommittedDisplayTimeout)),
-        }).ConfigureAwait(true);
+        var run = await _context.Commands.RunAsync(row.Retry.Prepare(
+            new CommandRequest<long>(
+                row.IsTask ? "Record_Task" : "Record_SubtaskCard",
+                operation => ExecuteAsync(row, column, baseModel, operation, customValues))
+            {
+                WhenDisplayed = outcome => Task.WhenAny(row.WaitForRevisionAsync(outcome.Value), Task.Delay(CommittedDisplayTimeout)),
+            },
+            draft)).ConfigureAwait(true);
+        row.Retry.Record(run, draft);
         if (!run.IsSuccess)
         {
-            row.FailSave(run.Message, run.Failure is { IsConflict: true }, run.RetryOperation);
+            row.FailSave(run.Message, run.Failure is { IsConflict: true });
             return false;
         }
 
@@ -235,6 +240,13 @@ public sealed partial class GridPageViewModel : ObservableObject, IPageViewModel
         ArgumentNullException.ThrowIfNull(row);
         if (!row.HasConflict)
         {
+            return Task.FromResult(false);
+        }
+
+        if (_context.IsEditingBlocked)
+        {
+            // The store may still load the record to rebase onto; the conflict stays until it is ready.
+            row.ShowError(_context.Strings.GetString("Error_EditingBlocked"));
             return Task.FromResult(false);
         }
 

@@ -104,8 +104,7 @@ public sealed class CopyTaskPolicyTests
             linkTo: null, rank: 1, Today.AddDays(3), Now).Value;
 
         draft.StatusId.Should().Be(Completed.Id);
-        copy.Dates.Start.Should().BeNull("dates were not copied");
-        copy.Dates.End.Should().Be(Today.AddDays(3), "creating in a completed status stamps today (B-04)");
+        copy.Dates.Should().Be(ActualDates.Create(Today.AddDays(3), Today.AddDays(3)).Value, "dates were not copied, and creating in a completed status stamps today as both (B-04)");
     }
 
     [Fact]

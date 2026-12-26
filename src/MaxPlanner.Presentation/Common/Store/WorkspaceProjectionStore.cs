@@ -163,6 +163,18 @@ public sealed class WorkspaceProjectionStore : IDisposable
         }
     });
 
+    /// <summary>
+    /// Loads a fresh snapshot of a live store that may miss a commit: one whose outcome was unknown is never published, and
+    /// without a later commit no gap shows it. Ignored in any other state.
+    /// </summary>
+    public void Resync() => Run(null, () =>
+    {
+        if (_phase == HandoffPhase.Live)
+        {
+            BeginHandoff(ProjectionStatus.Resyncing, null);
+        }
+    });
+
     public void Dispose()
     {
         lock (_gate)

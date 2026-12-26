@@ -244,6 +244,30 @@ public sealed partial class TokenPickerViewModel : ObservableObject
     }
 
     /// <summary>
+    /// A chip picker's box holds typed text that is not a chip yet. Always false in a single-person picker, whose text has
+    /// its own rule (<see cref="CommitText"/>).
+    /// </summary>
+    public bool HasPendingText => !IsSingleSelection && !string.IsNullOrWhiteSpace(Query);
+
+    /// <summary>The editor of a chip picker saves: text still in the box becomes a chip, as Enter would make it.</summary>
+    /// <returns>False when the text cannot become a chip (<see cref="PendingTextError"/>); it then stays in the box.</returns>
+    public bool CommitPendingText()
+    {
+        if (HasPendingText)
+        {
+            // A name that is a chip already empties the box without adding one.
+            SubmitQuery();
+        }
+
+        return !HasPendingText;
+    }
+
+    /// <summary>Why <see cref="CommitPendingText"/> left the text in the box: a new name can only be too long.</summary>
+    /// <param name="field">The field as domain errors name it, for example <c>Tags</c>.</param>
+    public string PendingTextError(string field) =>
+        CommandErrorText.Describe(new DomainError(DomainErrorCodes.TooLong, field, DomainLimits.LookupName), _strings);
+
+    /// <summary>
     /// Fills <see cref="Suggestions"/> for the current query when the user focuses or clicks the box. An empty query
     /// lists every existing name that is not already a chip, so the user can pick without typing; a non-empty query
     /// filters exactly as typing does. A single-person box that shows the chosen name lists everyone, chosen included.

@@ -26,6 +26,19 @@ internal sealed class DraftSnapshot
     public bool SameAs(DraftSnapshot other, string key) => Equals(_values[key], other._values[key]);
 
     public bool SameAs(DraftSnapshot other) => Keys.All(k => SameAs(other, k));
+
+    public override bool Equals(object? obj) => obj is DraftSnapshot other && SameAs(other);
+
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        foreach (var key in Keys)
+        {
+            hash.Add(_values[key]);
+        }
+
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>Date conversions shared by the editors' <c>CalendarDatePicker</c>s (B-04, T-05).</summary>

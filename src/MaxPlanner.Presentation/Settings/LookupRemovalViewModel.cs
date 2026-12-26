@@ -29,7 +29,7 @@ public sealed partial class LookupRemovalViewModel : ObservableObject, IDialogVi
     private readonly LookupKind _kind;
     private readonly Guid _id;
     private readonly string _name;
-    private OperationId? _retryOperation;
+    private readonly RetryOperation _retry = new();
 
     public LookupRemovalViewModel(
         ICommandRunner commands,
@@ -154,27 +154,35 @@ public sealed partial class LookupRemovalViewModel : ObservableObject, IDialogVi
         Guid? replacement = IsUnused || ClearInstead ? null : ReplacementChoices[SelectedReplacementIndex].Id;
 
         // The dialog announces a typed failure itself, after showing it. A throw was reported by the runner; the dialog
-        // stays open with the unexpected-error text, and the retry reuses the operation, as the outcome is unknown (T-05).
-        var run = await _commands.RunAsync(new CommandRequest<long>("Record_Settings", operation =>
-            _useCases.RemoveLookup.ExecuteAsync(new RemoveLookupCommand(operation, _kind, _id, replacement, confirmed), CancellationToken.None))
-        {
-            Operation = _retryOperation,
-            DisplayTimeout = DisplayTimeout,
-            Busy = busy => IsSaving = busy,
-        }).ConfigureAwait(true);
+        // stays open with the unexpected-error text, and a retry of the same choice reuses the operation, as the outcome is
+        // unknown (T-05).
+        var command = new RemoveLookupCommand(default, _kind, _id, replacement, confirmed);
+        var run = await _commands.RunAsync(_retry.Prepare(
+            new CommandRequest<long>("Record_Settings", operation => _useCases.RemoveLookup.ExecuteAsync(command with { OperationId = operation }, CancellationToken.None))
+            {
+                DisplayTimeout = DisplayTimeout,
+                Busy = busy => IsSaving = busy,
+            },
+            command)).ConfigureAwait(true);
+        _retry.Record(run, command);
         switch (run.Status)
         {
             case CommandRunStatus.Succeeded:
-                _retryOperation = null;
                 _announcer.Announce(_strings.Format("LookupRemove_Done", _name));
                 CloseRequested?.Invoke(this, EventArgs.Empty);
                 return true;
             case CommandRunStatus.Failed:
-                _retryOperation = run.RetryOperation;
                 if (run.Failure!.Error is ValidationFailedError { Errors: [{ Code: DomainErrorCodes.LookupUsageChanged }, ..] })
                 {
                     UsageChangedMessage = _strings.GetString("LookupRemove_UsageChanged");
                     await LoadAsync().ConfigureAwait(true);
+                }
+                else if (run.Failure.Error is ValidationFailedError { Errors: [{ Code: DomainErrorCodes.ItemNotFound, Field: "Removed" }, ..] })
+                {
+                    // Removed elsewhere, or by an earlier attempt whose outcome was unknown: this choice was not applied.
+                    Error = _strings.Format("LookupRemove_AlreadyRemoved", _name);
+                    _announcer.Announce(Error, isFailure: true);
+                    return false;
                 }
                 else
                 {
@@ -184,11 +192,6 @@ public sealed partial class LookupRemovalViewModel : ObservableObject, IDialogVi
                 _announcer.Announce(run.Message!, isFailure: true);
                 return false;
             default:
-                if (run.Operation is not null)
-                {
-                    _retryOperation = run.RetryOperation;
-                }
-
                 Error = run.Message;
                 return false;
         }

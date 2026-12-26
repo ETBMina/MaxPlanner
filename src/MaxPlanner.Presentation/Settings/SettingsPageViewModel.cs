@@ -490,20 +490,24 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageViewM
     // ----- Custom fields -----
 
     /// <summary>Add field… (design §4.6): the field dialog creates the definition.</summary>
-    public Task AddFieldAsync(FieldSectionViewModel section)
+    public async Task AddFieldAsync(FieldSectionViewModel section)
     {
         ArgumentNullException.ThrowIfNull(section);
-        return _workflow is { } workflow
-            ? _context.ShowDialogAsync(FieldDefinitionEditorViewModel.ForNew(_context.Commands, _context, _context.Strings, _services.UseCases, workflow, section.Target))
-            : Task.CompletedTask;
+        if (_workflow is { } workflow)
+        {
+            using var editor = FieldDefinitionEditorViewModel.ForNew(_context, _services.UseCases, workflow, section.Target);
+            await _context.ShowDialogAsync(editor).ConfigureAwait(true);
+        }
     }
 
-    public Task EditFieldAsync(FieldRowViewModel row)
+    public async Task EditFieldAsync(FieldRowViewModel row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return _workflow is { } workflow && workflow.Fields.FirstOrDefault(f => f.Id == row.Id) is { } field
-            ? _context.ShowDialogAsync(FieldDefinitionEditorViewModel.ForExisting(_context.Commands, _context, _context.Strings, _services.UseCases, workflow, field))
-            : Task.CompletedTask;
+        if (_workflow is { } workflow && workflow.Fields.FirstOrDefault(f => f.Id == row.Id) is { } field)
+        {
+            using var editor = FieldDefinitionEditorViewModel.ForExisting(_context, _services.UseCases, workflow, field);
+            await _context.ShowDialogAsync(editor).ConfigureAwait(true);
+        }
     }
 
     public Task MoveFieldAsync(FieldRowViewModel row, int offset)

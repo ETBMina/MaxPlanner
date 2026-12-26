@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Application.Lookups;
 using MaxPlanner.Application.Reviews;
@@ -189,10 +190,24 @@ public sealed partial class ReviewEditorViewModel : EditorViewModelBase<ReviewEd
         }
     }
 
-    // Text typed in the Developer box counts even when Save comes from Ctrl+Enter, before the box loses focus.
-    protected override void CommitPendingInput() => Developer.CommitText();
+    protected override bool HasPendingInput => CanEditFields && Services.HasPendingText;
 
-    protected override async Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation)
+    // Text typed in the Developer or Services box counts even when Save comes from Ctrl+Enter or the prompt.
+    protected override bool CommitPendingInput()
+    {
+        Developer.CommitText();
+        if (!HasPendingInput || Services.CommitPendingText())
+        {
+            return true;
+        }
+
+        RefusePendingInput(() => ServicesError = Services.PendingTextError("Services"), fieldCount: 1, "Services");
+        return false;
+    }
+
+    protected override object CaptureDraft() => (Signature(), _base?.Revision);
+
+    protected override async Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation)
     {
         var developerToken = Developer.Tokens.FirstOrDefault();
         var newDeveloper = developerToken is { IsNew: true } typed ? new NewPerson(new PersonId(typed.Id), typed.Name) : null;
@@ -200,7 +215,7 @@ public sealed partial class ReviewEditorViewModel : EditorViewModelBase<ReviewEd
         var result = IsNew
             ? await Context.UseCases.Reviews.CreateReview.ExecuteAsync(new CreateReviewCommand(operation, _id, draft, newDeveloper, IsDone), CancellationToken.None).ConfigureAwait(true)
             : await Context.UseCases.Reviews.UpdateReview.ExecuteAsync(new UpdateReviewCommand(operation, _id, _base!.Revision, draft, newDeveloper, IsDone), CancellationToken.None).ConfigureAwait(true);
-        return result.IsSuccess ? (null, result.Value.CommitSequence) : (result.Error, 0);
+        return ToSaveResult(result);
     }
 
     protected override void OnSaved() => Context.Announce(Context.Strings.Format(IsNew ? "Reviews_Created" : "Reviews_Saved", Title.Trim()));

@@ -1,7 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MaxPlanner.Application.Abstractions;
-using MaxPlanner.Application.Common;
 using MaxPlanner.Application.ReadModels;
 using MaxPlanner.Application.Workflow;
 using MaxPlanner.Domain.Fields;
@@ -14,6 +13,7 @@ using MaxPlanner.Presentation.Common.Options;
 using MaxPlanner.Presentation.Common.Pickers;
 using MaxPlanner.Presentation.Common.Projections;
 using MaxPlanner.Presentation.Common.Services;
+using MaxPlanner.Presentation.Workspace;
 
 namespace MaxPlanner.Presentation.Grid;
 
@@ -164,8 +164,11 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
     /// <summary>The draft the last failed attempt sent; leaving the cell does not resend the same refused draft.</summary>
     internal string? FailedDraft { get; private set; }
 
-    /// <summary>T-05: the operation to reuse when the last attempt's outcome was unknown, for the same draft.</summary>
-    internal (OperationId Operation, string Draft)? UnknownOutcome { get; private set; }
+    /// <summary>T-05: the operation to reuse when an attempt's outcome was unknown, for the same <see cref="DraftToSend"/>.</summary>
+    internal RetryOperation Retry { get; } = new();
+
+    /// <summary>What a commit of the open edit would send: the draft and the revision it is based on.</summary>
+    internal object DraftToSend => (DraftValue, BaseModel?.Revision);
 
     /// <summary>
     /// B-07 editability (design §4.3 table): inherited and derived columns never edit; a task edits its own fields
@@ -252,7 +255,7 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
     {
         EditingColumn = column;
         BaseModel = Model;
-        UnknownOutcome = null;
+        Retry.Clear();
         FailedDraft = null;
         ErrorMessage = null;
         HasConflict = false;
@@ -377,10 +380,6 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
         };
     }
 
-    /// <summary>The operation for the next attempt: reused only after an unknown outcome for the same draft (T-05).</summary>
-    internal OperationId NextOperation() =>
-        UnknownOutcome is { } unknown && string.Equals(unknown.Draft, DraftValue, StringComparison.Ordinal) ? unknown.Operation : OperationId.New();
-
     internal void BeginSave()
     {
         IsSaving = true;
@@ -388,14 +387,12 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
         HasConflict = false;
     }
 
-    /// <param name="retryOperation">T-05: the operation a retry of this same draft reuses because the outcome is unknown.</param>
-    internal void FailSave(string? message, bool isConflict, OperationId? retryOperation)
+    internal void FailSave(string? message, bool isConflict)
     {
         IsSaving = false;
         ErrorMessage = message;
         HasConflict = isConflict;
         FailedDraft = DraftValue;
-        UnknownOutcome = retryOperation is { } operation ? (operation, DraftValue) : null;
     }
 
     /// <summary>A draft that cannot be converted (for example an invalid URL); shown like a refused commit.</summary>
@@ -425,6 +422,7 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
     internal void Rebase()
     {
         BaseModel = Model;
+        Retry.Clear();
         HasConflict = false;
         ErrorMessage = null;
         FailedDraft = null;
@@ -435,7 +433,7 @@ public sealed partial class GridRowViewModel : ProjectionItemViewModel<WorkItemR
     {
         EditingColumn = null;
         BaseModel = null;
-        UnknownOutcome = null;
+        Retry.Clear();
         FailedDraft = null;
         IsSaving = false;
         ErrorMessage = null;

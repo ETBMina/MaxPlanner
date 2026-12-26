@@ -370,13 +370,14 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
         : Context.Strings.Format("TaskEditor_ChecklistHeadingCount", _checklist.Count(i => i.IsCompleted), _checklist.Count);
 
     /// <summary>B-04 helper from the status flags, never from labels.</summary>
-    public string StartHelper => Helper("TaskEditor_StartHelper", _workflow.TaskStatuses.Where(s => s.SetsStartDate));
+    public string StartHelper => Helper("TaskEditor_StartHelper", _workflow.TaskStatuses.Where(s => s.SetsStartDate || s.IsCompleted));
 
     public string EndHelper => Helper("TaskEditor_EndHelper", _workflow.TaskStatuses.Where(s => s.IsCompleted));
 
     public override bool CanSave => !IsSaving && CurrentStep == EditorStep.Form && !IsDeletedElsewhere && (!IsArchived || PendingLink is not null);
 
-    public bool CanArchive => !IsNew && !IsReadOnly && !IsDirty && PendingLink is null && !IsSaving;
+    // Archiving makes the editor read-only, so typed text that is not in the draft yet would be stuck in its box.
+    public bool CanArchive => !IsNew && !IsReadOnly && !IsDirty && !HasPendingInput && PendingLink is null && !IsSaving;
 
     public bool CanRestore => !IsNew && IsArchived && !IsDeletedElsewhere && !IsSaving;
 
@@ -794,12 +795,41 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
         CustomFields.IsReadOnly = IsSaving || IsReadOnly;
     }
 
-    // Text typed in a person box counts even when Save comes from Ctrl+Enter, before the box loses focus.
-    protected override void CommitPendingInput()
+    protected override bool HasPendingInput => CanEditFields
+        && (Tags.HasPendingText || !string.IsNullOrWhiteSpace(NewChecklistText) || !string.IsNullOrWhiteSpace(NewSubtaskCardText));
+
+    // Text typed in a box counts even when Save comes from Ctrl+Enter or the prompt: it is committed as Enter in that box
+    // would. The Subtask card box is the exception: a card is created at once by its own Add (design §5.1 group 6), never
+    // by a save, so its text keeps the editor open until the user adds or clears it.
+    protected override bool CommitPendingInput()
     {
         Designer.CommitText();
         Developer.CommitText();
+        if (!HasPendingInput)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(NewChecklistText))
+        {
+            AddChecklistItem();
+        }
+
+        var tagsError = Tags.CommitPendingText() ? null : Tags.PendingTextError("Tags");
+        var cardError = string.IsNullOrWhiteSpace(NewSubtaskCardText) ? null : Context.Strings.GetString("TaskEditor_SubtaskCardNotAdded");
+        if (tagsError is null && cardError is null)
+        {
+            return true;
+        }
+
+        RefusePendingInput(
+            () => (TagsError, SubtaskCardError) = (tagsError, cardError),
+            fieldCount: tagsError is not null && cardError is not null ? 2 : 1,
+            tagsError is not null ? "Tags" : "SubtaskCard");
+        return false;
     }
+
+    protected override object CaptureDraft() => (Capture(), _startCleared, _endCleared, PendingLink?.Id, PendingLink?.Revision, _base?.Revision);
 
     // B-11: the custom fields are checked in the editor first; their errors show beside their typed editors.
     protected override bool TryPrepareSave()
@@ -826,7 +856,7 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
 
     private IEnumerable<(Guid Id, string Name)> People() => _workflow.People.Select(p => (p.Id.Value, p.Name.Display));
 
-    protected override async Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation)
+    protected override async Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation)
     {
         var customValues = _customValues;
         var useCases = Context.UseCases;
@@ -859,7 +889,7 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
                 new CreateTaskCommand(operation, _taskId, content, SelectedStatus?.Id, SelectedPriority?.Id, start, end, link, checklist, lookups),
                 CancellationToken.None).ConfigureAwait(true);
             CreatedTaskId = created.IsSuccess ? created.Value.Value : null;
-            return created.IsSuccess ? (null, created.Value.CommitSequence) : (created.Error, 0);
+            return ToSaveResult(created);
         }
 
         var task = _base!;
@@ -871,14 +901,14 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
             var linkService = task.Service is null ? Service : null;
             var linked = await useCases.Tasks.LinkTaskToChangeRequest.ExecuteAsync(
                 new LinkTaskToChangeRequestCommand(operation, task.Id, task.Revision, link!.Id, link.ExpectedRevision, linkService), CancellationToken.None).ConfigureAwait(true);
-            return linked.IsSuccess ? (null, linked.Value.CommitSequence) : (linked.Error, 0);
+            return ToSaveResult(linked);
         }
 
         var updated = await useCases.Tasks.UpdateTask.ExecuteAsync(
             new UpdateTaskCommand(operation, task.Id, task.Revision, content, SelectedStatus?.Id ?? task.Status.Id, SelectedPriority?.Id ?? task.Priority.Id,
                 start, end, checklist, lookups, link),
             CancellationToken.None).ConfigureAwait(true);
-        return updated.IsSuccess ? (null, updated.Value.CommitSequence) : (updated.Error, 0);
+        return ToSaveResult(updated);
     }
 
     private static DateIntent Intent(DateOnly? draft, DateOnly? based, bool cleared) => DraftDates.Intent(draft, based, cleared);
@@ -942,7 +972,7 @@ public sealed partial class TaskEditorViewModel : ConflictEditorViewModelBase<Ed
 
     protected override void ClearFieldErrors()
     {
-        TitleError = ServiceError = StatusError = PriorityError = DesignerError = DeveloperError = TagsError = DateError = NotesError = ChecklistError = null;
+        TitleError = ServiceError = StatusError = PriorityError = DesignerError = DeveloperError = TagsError = DateError = NotesError = ChecklistError = SubtaskCardError = null;
         CustomFields.ClearErrors();
         CrChangedMessage = null;
     }

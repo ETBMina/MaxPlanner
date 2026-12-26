@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Custom field dialog (design §4.6 "Add field…"/"Edit…", B-11) on the native ContentDialog. Key and Kind are fixed
-    after the first save (no silent retyping); Lookup options keep their IDs when renamed.
+    after the first save (no silent retyping); Lookup options keep their IDs when renamed. EditorDialogShell adds the
+    editor behaviour (§5.0, §5.8); code-behind keeps the dialog at most 640 epx wide and sized to its content.
 -->
 <ContentDialog
     x:Class="MaxPlanner.Presentation.Settings.FieldDefinitionDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:common="using:MaxPlanner.Presentation.Common"
+    xmlns:dialogs="using:MaxPlanner.Presentation.Common.Dialogs"
     xmlns:fields="using:MaxPlanner.Presentation.Common.Fields"
     xmlns:local="using:MaxPlanner.Presentation.Settings"
     Title="{x:Bind ViewModel.DialogTitle, Mode=OneTime}"
@@ -15,21 +17,14 @@
     CloseButtonText="{x:Bind ViewModel.CloseButtonText, Mode=OneTime}"
     DefaultButton="Primary"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}"
-    PrimaryButtonClick="OnPrimaryClick"
     PrimaryButtonText="{x:Bind ViewModel.PrimaryButtonText, Mode=OneTime}"
     Style="{StaticResource DefaultContentDialogStyle}">
-    <ContentDialog.Resources>
-        <x:Double x:Key="ContentDialogMaxWidth">640</x:Double>
-    </ContentDialog.Resources>
-
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="0,0,12,0" Spacing="12">
-            <InfoBar
-                AutomationProperties.AutomationId="FieldDialog_ErrorInfoBar"
-                IsClosable="False"
-                IsOpen="{x:Bind common:BindFunctions.HasText(ViewModel.SaveError), Mode=OneWay}"
-                Message="{x:Bind ViewModel.SaveError, Mode=OneWay}"
-                Severity="Error" />
+        <StackPanel x:Name="Root" Padding="0,0,12,0" Spacing="12">
+            <dialogs:EditorMessageBars
+                AutomationPrefix="FieldDialog"
+                SaveError="{x:Bind ViewModel.SaveError, Mode=OneWay}"
+                ValidationSummary="{x:Bind ViewModel.ValidationSummary, Mode=OneWay}" />
             <TextBlock x:Uid="Editor_RequiredLegend" Style="{StaticResource PageSubtitleTextStyle}" />
 
             <TextBox
@@ -42,6 +37,7 @@
             <fields:FieldError Text="{x:Bind ViewModel.LabelError, Mode=OneWay}" />
 
             <TextBox
+                x:Name="KeyBox"
                 x:Uid="FieldDialog_KeyBox"
                 AutomationProperties.AutomationId="FieldDialog_KeyBox"
                 AutomationProperties.IsRequiredForForm="True"
@@ -62,7 +58,7 @@
             <!-- Lookup options (B-11): labels are editable; an option in use cannot be removed. -->
             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.IsLookup, Mode=OneWay}">
                 <TextBlock x:Uid="FieldDialog_OptionsHeading" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.Options, Mode=OneTime}">
+                <ItemsControl x:Name="OptionsList" IsTabStop="False" ItemsSource="{x:Bind ViewModel.Options, Mode=OneTime}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="local:FieldOptionRowViewModel">
                             <Grid Margin="0,0,0,6" ColumnSpacing="8">
@@ -87,11 +83,12 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Button x:Uid="FieldDialog_AddOptionButton" AutomationProperties.AutomationId="FieldDialog_AddOptionButton" Command="{x:Bind ViewModel.AddOptionCommand}" />
+                <Button x:Name="AddOptionButton" x:Uid="FieldDialog_AddOptionButton" AutomationProperties.AutomationId="FieldDialog_AddOptionButton" Command="{x:Bind ViewModel.AddOptionCommand}" />
                 <fields:FieldError Text="{x:Bind ViewModel.OptionsError, Mode=OneWay}" />
             </StackPanel>
 
             <ToggleSwitch
+                x:Name="RequiredToggle"
                 x:Uid="FieldDialog_RequiredToggle"
                 AutomationProperties.AutomationId="FieldDialog_RequiredToggle"
                 IsOn="{x:Bind ViewModel.IsRequired, Mode=TwoWay}" />
@@ -99,18 +96,21 @@
 
             <!-- Default value: validated against the kind and options (B-11). -->
             <TextBox
+                x:Name="DefaultTextBox"
                 x:Uid="FieldDialog_DefaultTextBox"
                 AutomationProperties.AutomationId="FieldDialog_DefaultTextBox"
                 MaxLength="2048"
                 Text="{x:Bind ViewModel.DefaultText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                 Visibility="{x:Bind ViewModel.DefaultIsText, Mode=OneWay}" />
             <NumberBox
+                x:Name="DefaultNumberBox"
                 x:Uid="FieldDialog_DefaultNumberBox"
                 AutomationProperties.AutomationId="FieldDialog_DefaultNumberBox"
                 SpinButtonPlacementMode="Compact"
                 Value="{x:Bind ViewModel.DefaultNumber, Mode=TwoWay}"
                 Visibility="{x:Bind ViewModel.DefaultIsNumber, Mode=OneWay}" />
             <CalendarDatePicker
+                x:Name="DefaultDatePicker"
                 x:Uid="FieldDialog_DefaultDatePicker"
                 AutomationProperties.AutomationId="FieldDialog_DefaultDatePicker"
                 Date="{x:Bind ViewModel.DefaultDate, Mode=TwoWay}"
@@ -118,6 +118,7 @@
                 PlaceholderText="{x:Bind common:DatePickers.Placeholder, Mode=OneTime}"
                 Visibility="{x:Bind ViewModel.DefaultIsDate, Mode=OneWay}" />
             <ComboBox
+                x:Name="DefaultOptionCombo"
                 x:Uid="FieldDialog_DefaultOptionCombo"
                 MinWidth="240"
                 AutomationProperties.AutomationId="FieldDialog_DefaultOptionCombo"

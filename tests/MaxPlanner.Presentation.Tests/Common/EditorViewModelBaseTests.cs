@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Domain.Common;
 using MaxPlanner.Presentation.Common.Dialogs;
@@ -71,6 +72,64 @@ public sealed class EditorViewModelBaseTests
 
         editor.Operations.Should().HaveCount(2, "the blocked and the refused attempts send no command");
         editor.Operations[1].Should().Be(editor.Operations[0], "T-05: the retry still reuses the unknown outcome's operation");
+    }
+
+    [Fact]
+    [Trait("Req", "T-05")]
+    public void A_changed_draft_after_an_unknown_outcome_is_a_new_operation_and_the_original_draft_still_retries_the_first()
+    {
+        using var h = WorkspaceHarness.Create();
+        using var editor = new ProbeEditor(h.Workspace.Context) { HasChanges = true };
+        editor.Results.Enqueue(new CommitOutcomeUnknownError(OperationId.New()));
+        editor.Results.Enqueue(new ValidationFailedError([new DomainError(DomainErrorCodes.Required, "Title")]));
+        h.Await(editor.SaveAsync()).Should().BeFalse();
+
+        editor.Draft = "second";
+        h.Await(editor.SaveAsync()).Should().BeFalse();
+        editor.Operations[1].Should().NotBe(editor.Operations[0], "the ledger would replay the first result and lose the change");
+
+        h.Settle();
+        editor.Draft = "first";
+        h.Await(editor.SaveAsync()).Should().BeTrue();
+        editor.Operations[2].Should().Be(editor.Operations[0], "a refused other draft says nothing about the first save");
+    }
+
+    [Fact]
+    [Trait("Req", "T-05")]
+    public void A_draft_back_at_its_original_values_is_still_sent_after_an_unknown_outcome()
+    {
+        using var h = WorkspaceHarness.Create();
+        using var editor = new ProbeEditor(h.Workspace.Context) { HasChanges = true };
+        editor.Results.Enqueue(new CommitOutcomeUnknownError(OperationId.New()));
+        h.Await(editor.SaveAsync()).Should().BeFalse();
+
+        editor.HasChanges = false;
+        editor.Draft = "original";
+        h.Await(editor.SaveAsync()).Should().BeTrue();
+
+        editor.Operations.Should().HaveCount(2, "the first save may have committed, so closing as saved could hide it");
+    }
+
+    [Fact]
+    public void Text_in_a_box_asks_before_closing_and_text_that_cannot_be_committed_keeps_the_editor_open()
+    {
+        using var h = WorkspaceHarness.Create();
+        using var editor = new ProbeEditor(h.Workspace.Context) { HasTypedText = true, RefusesPendingInput = true };
+        string? focused = null;
+        editor.FocusRequested += (_, key) => focused = key;
+        editor.IsDirty.Should().BeFalse();
+
+        editor.TryCloseForWindow().Should().BeFalse();
+        editor.IsDirtyClosePromptOpen.Should().BeTrue();
+
+        h.Await(editor.SaveFromPromptAsync()).Should().BeFalse();
+        editor.IsWindowClosePending.Should().BeFalse();
+        editor.Operations.Should().BeEmpty();
+        editor.ShownErrors.Should().ContainSingle();
+        (editor.ValidationSummary, focused).Should().Be(("TaskEditor_FixField", "Box"));
+
+        editor.RefusesPendingInput = false;
+        h.Await(editor.SaveAsync()).Should().BeTrue();
     }
 
     [Fact]
@@ -442,6 +501,13 @@ public sealed class EditorViewModelBaseTests
 
         public bool IsPrepared { get; set; } = true;
 
+        /// <summary>What the command would send; the retry operation belongs to it.</summary>
+        public string Draft { get; set; } = "first";
+
+        public bool HasTypedText { get; set; }
+
+        public bool RefusesPendingInput { get; set; }
+
         public bool HasChanges
         {
             get => _hasChanges;
@@ -469,16 +535,31 @@ public sealed class EditorViewModelBaseTests
             IsLoading = false;
         }
 
-        protected override async Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation)
+        protected override async Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation)
         {
             Calls.Add("Execute");
             Operations.Add(operation);
             var error = Pending is { } pending ? await pending.ConfigureAwait(true) : Results.Count > 0 ? Results.Dequeue() : null;
             Pending = null;
-            return (error, 0);
+            return error is null ? AppResult.Success(new CommandOutcome<long>(0, 0, WasAlreadyApplied: false)) : AppResult.Failure<CommandOutcome<long>>(error);
         }
 
-        protected override void CommitPendingInput() => Calls.Add(nameof(CommitPendingInput));
+        protected override bool CommitPendingInput()
+        {
+            Calls.Add(nameof(CommitPendingInput));
+            if (!RefusesPendingInput)
+            {
+                HasTypedText = false;
+                return true;
+            }
+
+            RefusePendingInput(() => ShownErrors.Add(new DomainError(DomainErrorCodes.TooLong, "Box")), 1, "Box");
+            return false;
+        }
+
+        protected override bool HasPendingInput => HasTypedText;
+
+        protected override object CaptureDraft() => Draft;
 
         protected override bool TryPrepareSave()
         {

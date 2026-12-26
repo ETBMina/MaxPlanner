@@ -701,7 +701,13 @@ public sealed partial class CrEditorViewModel : ConflictEditorViewModelBase<CrEd
     }
 
     // Text typed in the Owner box counts even when Save comes from Ctrl+Enter, before the box loses focus.
-    protected override void CommitPendingInput() => Owner.CommitText();
+    protected override bool CommitPendingInput()
+    {
+        Owner.CommitText();
+        return true;
+    }
+
+    protected override object CaptureDraft() => (Capture(), MakeDefaultOwner, _base?.Revision);
 
     // B-11: the custom fields are checked in the editor first; their errors show beside their typed editors.
     protected override bool TryPrepareSave()
@@ -721,7 +727,7 @@ public sealed partial class CrEditorViewModel : ConflictEditorViewModelBase<CrEd
         Context.ReportChangeRequestSaved(_id);
     }
 
-    protected override async Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation)
+    protected override async Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation)
     {
         var makeDefaultOwner = OffersDefaultOwner;
         var customValues = _customValues;
@@ -742,24 +748,24 @@ public sealed partial class CrEditorViewModel : ConflictEditorViewModelBase<CrEd
             TaskNumber,
             customValues);
 
-        if (IsNew && CreatedId is null)
+        // Also when an earlier save created it but could not be displayed: the ledger or the ID check answers the retry.
+        if (IsNew)
         {
             var created = await useCases.ChangeRequests.CreateChangeRequest.ExecuteAsync(
                 new CreateChangeRequestCommand(operation, _id, draft, SelectedStatus?.Id, newOwner, makeDefaultOwner), CancellationToken.None).ConfigureAwait(true);
-            if (!created.IsSuccess)
+            if (created.IsSuccess)
             {
-                return (created.Error, 0);
+                CreatedId = created.Value.Value;
             }
 
-            CreatedId = created.Value.Value;
-            return (null, created.Value.CommitSequence);
+            return ToSaveResult(created);
         }
 
         // A status is always selected: the box offers only configured statuses and starts on the CR's own.
         var statusId = SelectedStatus?.Id ?? _base!.Status.Id;
         var updated = await useCases.ChangeRequests.UpdateChangeRequest.ExecuteAsync(
             new UpdateChangeRequestCommand(operation, _id, _base!.Revision, draft, statusId, newOwner, makeDefaultOwner), CancellationToken.None).ConfigureAwait(true);
-        return updated.IsSuccess ? (null, updated.Value.CommitSequence) : (updated.Error, 0);
+        return ToSaveResult(updated);
     }
 
     protected override bool ShowEditorFailure(CommandFailure failure)

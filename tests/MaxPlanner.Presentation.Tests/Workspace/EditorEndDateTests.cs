@@ -51,6 +51,50 @@ public sealed class EditorEndDateTests
     }
 
     [Fact]
+    public void Completing_a_task_without_dates_sets_both_and_the_start_helper_names_the_completed_status()
+    {
+        TaskId id = default;
+        using var h = WorkspaceHarness.Create(async s => id = await s.TaskAsync("Task"));
+        h.Strings.With("TaskEditor_StartHelper", "{0}");
+        using var editor = new TaskEditorViewModel(h.Workspace.Context, id, null);
+        editor.StartHelper.Should().Contain("In Progress").And.Contain("Completed");
+
+        editor.SelectedStatus = editor.StatusOptions.Single(o => o.Name == "Completed");
+        h.Await(editor.SaveAsync()).Should().BeTrue();
+        h.Settle();
+
+        (h.Task(id).StartDate, h.Task(id).EndDate).Should().Be((Records.Today, Records.Today));
+    }
+
+    [Fact]
+    public void Reopening_an_older_completed_record_without_a_start_date_says_what_to_do_in_the_editor_and_from_the_board()
+    {
+        TaskId id = default;
+        using var h = WorkspaceHarness.Create(async s => id = await s.TaskAsync("Task"));
+        using (var older = new TaskEditorViewModel(h.Workspace.Context, id, null))
+        {
+            // An End date alone, as records completed before the 2026-12-26 decision have it.
+            older.EndDate = DraftDates.ToPicker(Earlier);
+            h.Await(older.SaveAsync()).Should().BeTrue();
+            h.Settle();
+        }
+
+        using var editor = new TaskEditorViewModel(h.Workspace.Context, id, null);
+        editor.SelectedStatus = editor.StatusOptions.Single(o => o.Name == "In Progress");
+        h.Await(editor.SaveAsync()).Should().BeFalse();
+        editor.DateError.Should().Be("Error_StartDateAfterRecordedEnd");
+
+        var board = BoardMoveTests.Ready(h);
+        h.Await(board.DropAsync(board.Buckets[0].Cards.Single(), board.Buckets.Single(b => b.Name == "In Progress"), 0));
+        h.Workspace.SaveStatus.FailureMessage.Should().Be("Error_StartDateAfterRecordedEnd");
+
+        editor.ClearEndDate();
+        h.Await(editor.SaveAsync()).Should().BeTrue();
+        h.Settle();
+        (h.Task(id).StartDate, h.Task(id).EndDate).Should().Be((Records.Today, null));
+    }
+
+    [Fact]
     public void An_end_date_edited_in_the_same_task_editor_save_wins_over_completion()
     {
         TaskId id = default;

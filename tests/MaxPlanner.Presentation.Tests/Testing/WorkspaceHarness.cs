@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
+using System.Reactive.Linq;
 using AwesomeAssertions;
 using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.ChangeRequests;
+using MaxPlanner.Application.Changes;
 using MaxPlanner.Application.Checklists;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Application.Preferences;
@@ -37,9 +40,10 @@ internal sealed class WorkspaceHarness : IDisposable
     {
         Dataset = dataset;
         Paths = paths;
-        Coordinator = new ScriptedCoordinator(dataset.Coordinator);
+        var feed = new LossyChangeFeed(dataset.Coordinator);
+        Coordinator = new ScriptedCoordinator(dataset.Coordinator, feed);
         UseCases = WorkspaceUseCases.Create(Coordinator);
-        Store = new WorkspaceProjectionStore(dataset.Coordinator, dataset.Snapshots, new ReadModelComposer(), Clock, Days, StoreScheduler);
+        Store = new WorkspaceProjectionStore(feed, dataset.Snapshots, new ReadModelComposer(), Clock, Days, StoreScheduler);
         _uiContext = new UiSynchronizationContext(Ui);
         _previousContext = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(_uiContext);
@@ -256,11 +260,12 @@ internal sealed class WorkspaceHarness : IDisposable
 /// The real coordinator with scripted interference for one command at a time: fail it with a typed error
 /// (as SQLITE_FULL is reported) or hold it until the test releases it. Counts calls that reach it.
 /// </summary>
-internal sealed class ScriptedCoordinator(IMutationCoordinator inner) : IMutationCoordinator
+internal sealed class ScriptedCoordinator(IMutationCoordinator inner, LossyChangeFeed feed) : IMutationCoordinator
 {
     private AppError? _failNext;
     private Exception? _throwNext;
     private TaskCompletionSource? _holdNext;
+    private bool _commitNextAsUnknown;
 
     public int Calls { get; private set; }
 
@@ -271,6 +276,12 @@ internal sealed class ScriptedCoordinator(IMutationCoordinator inner) : IMutatio
 
     /// <summary>The next command throws, as the real coordinator rethrows a non-storage exception after rollback.</summary>
     public void ThrowNext(Exception exception) => _throwNext = exception;
+
+    /// <summary>
+    /// The next command commits, but the storage cannot say so: the caller gets an unknown outcome and nothing is
+    /// published, exactly as the real coordinator reports a failure after COMMIT (T-07).
+    /// </summary>
+    public void CommitNextWithUnknownOutcome() => _commitNextAsUnknown = true;
 
     /// <summary>The next command waits until the returned source is completed, then runs normally.</summary>
     public TaskCompletionSource HoldNext()
@@ -305,6 +316,27 @@ internal sealed class ScriptedCoordinator(IMutationCoordinator inner) : IMutatio
             return AppResult.Failure<CommandOutcome<T>>(error);
         }
 
+        if (_commitNextAsUnknown)
+        {
+            _commitNextAsUnknown = false;
+            feed.Lose(operationId);
+            var committed = await inner.ExecuteAsync(operationId, operationKind, work, cancellationToken).ConfigureAwait(false);
+            committed.Error.Should().BeNull();
+            return AppResult.Failure<CommandOutcome<T>>(new CommitOutcomeUnknownError(operationId));
+        }
+
         return await inner.ExecuteAsync(operationId, operationKind, work, cancellationToken).ConfigureAwait(false);
     }
+}
+
+/// <summary>The real change feed without the change sets of chosen operations, so the store sees a gap (or nothing).</summary>
+internal sealed class LossyChangeFeed(IChangeFeed inner) : IChangeFeed
+{
+    private readonly ConcurrentDictionary<OperationId, bool> _lost = new();
+
+    public long LastPublishedSequence => inner.LastPublishedSequence;
+
+    public void Lose(OperationId operation) => _lost[operation] = true;
+
+    public IDisposable Subscribe(IObserver<CommittedChangeSet> observer) => inner.Where(c => !_lost.ContainsKey(c.OperationId)).Subscribe(observer);
 }

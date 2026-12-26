@@ -7,6 +7,9 @@ public static class DomainErrorCodes
     public const string TooLong = "too-long";
     public const string InvalidUrl = "invalid-url";
     public const string DateRangeInverted = "date-range-inverted";
+
+    /// <summary>B-04: the status sets StartDate to today, after an EndDate recorded without a StartDate.</summary>
+    public const string StartDateAfterRecordedEnd = "start-date-after-recorded-end";
     public const string TitleNotAllowedWhenLinked = "title-not-allowed-when-linked";
     public const string ServiceRequiredWhenLinked = "service-required-when-linked";
     public const string TaskAlreadyLinked = "task-already-linked";

@@ -18,9 +18,9 @@ namespace MaxPlanner.Presentation.Common.Dialogs;
 /// <remarks>
 /// <para>Each editor keeps what is its own: its fields and how they load from a record, how it tells it is dirty,
 /// its field errors, the command a save sends, its announcements, and its inline steps.</para>
-/// <para>Save runs in this order: guard (<see cref="CanSave"/>), <see cref="CommitPendingInput"/>, a clean existing
-/// record just closes, editing blocked, clear errors, <see cref="TryPrepareSave"/>, then one command under an
-/// operation ID that is reused only after an unknown outcome (T-05).</para>
+/// <para>Save runs in this order: guard (<see cref="CanSave"/>), <see cref="CommitPendingInput"/> (text it cannot commit
+/// ends the save), a clean existing record just closes, editing blocked, clear errors, <see cref="TryPrepareSave"/>, then
+/// one command under an operation ID that is reused only to retry the same draft after an unknown outcome (T-05).</para>
 /// </remarks>
 /// <typeparam name="TFollowUp">What the editor asks for after it closes; its default value is "none".</typeparam>
 public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject, IDialogViewModel, IEditorDialogViewModel, IDisposable
@@ -32,7 +32,7 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
     private readonly string _recordKey;
     private IDisposable? _commits;
     private bool _closeApproved;
-    private OperationId? _retryOperation;
+    private readonly RetryOperation _retry = new();
 
     /// <param name="recordKey">Resource key of the record noun in failure texts, for example <c>Record_Task</c>.</param>
     protected EditorViewModelBase(WorkspaceContext context, bool isNew, string recordKey)
@@ -97,6 +97,12 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
     /// <summary>Whether closing now would lose something and must ask first (design §5.8).</summary>
     protected abstract bool NeedsClosePrompt { get; }
 
+    /// <summary>
+    /// Whether an input box holds typed text that is not in the draft yet (a tag, a new checklist item). It counts as a
+    /// change when closing (design §5.8); a save commits it first (<see cref="CommitPendingInput"/>).
+    /// </summary>
+    protected virtual bool HasPendingInput => false;
+
     /// <summary>Whether Save of an existing record has anything to send; a clean draft just closes.</summary>
     protected virtual bool HasChangesToSave => IsDirty;
 
@@ -114,8 +120,14 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
             return false;
         }
 
-        CommitPendingInput();
-        if (!IsNew && !HasChangesToSave)
+        if (!CommitPendingInput())
+        {
+            RaiseState();
+            return false;
+        }
+
+        // After an unknown outcome an unchanged-looking draft is still sent: the record may hold the earlier save.
+        if (!IsNew && !HasChangesToSave && !_retry.IsPending)
         {
             Approve();
             return true;
@@ -175,7 +187,7 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
             return false;
         }
 
-        if (NeedsClosePrompt)
+        if (NeedsClosePrompt || HasPendingInput)
         {
             IsDirtyClosePromptOpen = true;
             return false;
@@ -233,7 +245,7 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
 
     /// <summary>
     /// The save pipeline without the close: editing blocked, clear errors, <see cref="TryPrepareSave"/>, then the command.
-    /// The operation ID of an unknown outcome is reused by the next attempt (T-05).
+    /// The operation ID of an unknown outcome is reused by the next attempt with the same draft (T-05).
     /// </summary>
     /// <returns>True when the command committed and its result is displayed.</returns>
     protected async Task<bool> SaveDraftAsync()
@@ -252,25 +264,21 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
             return false;
         }
 
+        var draft = CaptureDraft();
         IsSaving = true;
         IsDirtyClosePromptOpen = false;
         RaiseState();
 
         // The editor announces a failure itself, after showing it (ShowFailure).
-        var run = await Context.Commands.RunAsync(new CommandRequest<long>(_recordKey, ExecuteAsResultAsync)
-        {
-            Operation = _retryOperation,
-            DisplayTimeout = CommitDisplayTimeout,
-        }).ConfigureAwait(true);
+        var run = await Context.Commands.RunAsync(_retry.Prepare(
+            new CommandRequest<long>(_recordKey, ExecuteSaveAsync) { DisplayTimeout = CommitDisplayTimeout },
+            draft)).ConfigureAwait(true);
 
-        // T-05: only an unknown outcome is retried under the same operation; anything else is a new intent. A save that
-        // threw has an unknown outcome too, also when it committed and the display wait threw: the retry is then
-        // recognised by the ledger. Known limitation in that case: the editor and the status bar say the change is not
-        // saved, although it is. An attempt that sent nothing keeps the operation to retry.
-        if (run.Operation is not null)
-        {
-            _retryOperation = run.RetryOperation;
-        }
+        // T-05: only an unknown outcome is retried under the same operation, and only while the draft is the one it sent;
+        // anything else is a new intent. A save that threw has an unknown outcome too, also when it committed and the
+        // display wait threw: the retry is then recognised by the ledger. Known limitation in that case: the editor and the
+        // status bar say the change is not saved, although it is.
+        _retry.Record(run, draft);
 
         IsSaving = false;
         switch (run.Status)
@@ -278,6 +286,12 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
             case CommandRunStatus.Succeeded:
                 OnSaved();
                 return true;
+            case CommandRunStatus.Failed when RetryOperation.IsAlreadyCreated(run.Failure!.Error):
+                // The earlier save with the unknown outcome did create the record; this later draft is kept, not saved.
+                SaveError = Context.Strings.Format("Editor_AlreadyCreated", Context.Strings.GetString(_recordKey));
+                Context.Announce(SaveError, isFailure: true);
+                RaiseState();
+                return false;
             case CommandRunStatus.Failed:
                 ShowFailure(run.Failure!);
                 RaiseState();
@@ -290,21 +304,40 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
         }
     }
 
-    private async Task<AppResult<CommandOutcome<long>>> ExecuteAsResultAsync(OperationId operation)
-    {
-        var (error, sequence) = await ExecuteSaveAsync(operation).ConfigureAwait(true);
-        return error is null
-            ? AppResult.Success(new CommandOutcome<long>(sequence, sequence, WasAlreadyApplied: false))
-            : AppResult.Failure<CommandOutcome<long>>(error);
-    }
-
     /// <summary>Sends the draft as one command under <paramref name="operation"/>.</summary>
-    /// <returns>The failure, or null and the commit sequence to wait for.</returns>
-    protected abstract Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation);
+    /// <returns>The use case's result (<see cref="ToSaveResult"/>).</returns>
+    protected abstract Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation);
+
+    /// <summary>
+    /// A use case's result as a save result: which commit it was and whether the ledger replayed it (T-05). The value is
+    /// the use case's own and is not used here.
+    /// </summary>
+    protected static AppResult<CommandOutcome<long>> ToSaveResult<T>(AppResult<CommandOutcome<T>> result) => result.IsSuccess
+        ? AppResult.Success(new CommandOutcome<long>(result.Value.CommitSequence, result.Value.CommitSequence, result.Value.WasAlreadyApplied))
+        : AppResult.Failure<CommandOutcome<long>>(result.Error!);
+
+    /// <summary>
+    /// What a save would send now, including the revision it is based on, as a value whose Equals tells whether two saves
+    /// send the same (<see cref="RetryOperation"/>).
+    /// </summary>
+    protected abstract object CaptureDraft();
 
     /// <summary>Text still in an input box counts as typed, as when Save comes from Ctrl+Enter before the box loses focus.</summary>
-    protected virtual void CommitPendingInput()
+    /// <returns>
+    /// False when some text cannot be committed: it stays in its box, the editor has shown why
+    /// (<see cref="RefusePendingInput"/>), and nothing is saved.
+    /// </returns>
+    protected virtual bool CommitPendingInput() => true;
+
+    /// <summary>Shows the errors of text that <see cref="CommitPendingInput"/> could not commit, in place of the last save's errors.</summary>
+    /// <param name="showErrors">Sets the field errors.</param>
+    protected void RefusePendingInput(Action showErrors, int fieldCount, string focusKey)
     {
+        ArgumentNullException.ThrowIfNull(showErrors);
+        ClearErrors();
+        showErrors();
+        ShowValidationSummary(fieldCount, focusKey);
+        Context.Announce(ValidationSummary!, isFailure: true);
     }
 
     /// <summary>Checks what must be valid before the command is sent; on false the editor shows why.</summary>
@@ -367,6 +400,7 @@ public abstract partial class EditorViewModelBase<TFollowUp> : ObservableObject,
     {
         IsConflict = false;
         SaveError = null;
+        _retry.Clear();
     }
 
     /// <summary>Whether the draft differs from the record it was loaded from.</summary>

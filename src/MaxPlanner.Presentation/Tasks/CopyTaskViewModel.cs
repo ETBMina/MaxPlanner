@@ -41,7 +41,7 @@ public sealed partial class CopyTaskViewModel : ObservableObject, IDialogViewMod
     private readonly TaskId _newId = new(Guid.NewGuid());
     private readonly StatusOption? _sourceStatus;
     private readonly StatusOption? _defaultStatus;
-    private OperationId? _retryOperation;
+    private readonly RetryOperation _retry = new();
 
     public CopyTaskViewModel(
         WorkspaceProjectionStore store,
@@ -337,15 +337,13 @@ public sealed partial class CopyTaskViewModel : ObservableObject, IDialogViewMod
         var link = PendingLink is { } cr ? new CrLinkTarget(cr.Id, cr.Revision) : null;
 
         // The dialog shows and announces a failure itself. An unknown outcome, including a throw, is retried under the
-        // same operation (T-05); after a throw the dialog stays with the unexpected-error text.
-        var run = await _commands.RunAsync(new CommandRequest<TaskId>("Record_Task", operation =>
-            _useCases.CopyTask.ExecuteAsync(
-                new CopyTaskCommand(operation, _source.Id, _newId, PendingLink is null ? Title : null, Service, options,
-                    KeepCurrentStatus ? null : SelectedStatus?.Id, SelectedPriority?.Id, link),
-                CancellationToken.None))
-        {
-            Operation = _retryOperation,
-        }).ConfigureAwait(true);
+        // same operation while the choices are the same (T-05); after a throw the dialog stays with the unexpected-error text.
+        var command = new CopyTaskCommand(default, _source.Id, _newId, PendingLink is null ? Title : null, Service, options,
+            KeepCurrentStatus ? null : SelectedStatus?.Id, SelectedPriority?.Id, link);
+        var run = await _commands.RunAsync(_retry.Prepare(
+            new CommandRequest<TaskId>("Record_Task", operation => _useCases.CopyTask.ExecuteAsync(command with { OperationId = operation }, CancellationToken.None)),
+            command)).ConfigureAwait(true);
+        _retry.Record(run, command);
         IsSaving = false;
         if (run.IsSuccess)
         {
@@ -354,15 +352,17 @@ public sealed partial class CopyTaskViewModel : ObservableObject, IDialogViewMod
             return true;
         }
 
-        if (run.Operation is not null)
-        {
-            // An attempt that sent nothing keeps the operation to retry.
-            _retryOperation = run.RetryOperation;
-        }
-
         if (run.Failure is not { } failure)
         {
             Error = run.Message;
+            return false;
+        }
+
+        if (RetryOperation.IsAlreadyCreated(failure.Error))
+        {
+            // The earlier attempt did create the copy; the choices changed since are not in it.
+            Error = _strings.Format("Editor_AlreadyCreated", _strings.GetString("Record_Task"));
+            _announcer.Announce(Error, isFailure: true);
             return false;
         }
 

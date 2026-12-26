@@ -714,7 +714,7 @@ public sealed class CommandSiteTests
     {
         using var h = WorkspaceHarness.Create();
         var workflow = h.Await(h.Dataset.Snapshots.LoadAsync(CancellationToken.None)).Value.Workflow;
-        var vm = FieldDefinitionEditorViewModel.ForNew(h.Workspace.Context.Commands, h.Workspace.Context, h.Strings, SettingsUseCases.Create(h.Coordinator, h.Dataset.Snapshots), workflow, Domain.Fields.FieldTarget.Task);
+        using var vm = FieldDefinitionEditorViewModel.ForNew(h.Workspace.Context, SettingsUseCases.Create(h.Coordinator, h.Dataset.Snapshots), workflow, Domain.Fields.FieldTarget.Task);
         var closed = false;
         vm.CloseRequested += (_, _) => closed = true;
         vm.Label = "Cost centre";

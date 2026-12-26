@@ -21,10 +21,61 @@ public sealed class TaskDatePolicyTests
     }
 
     [Fact]
-    public void Creating_in_a_completed_status_stamps_today_as_end()
+    public void Creating_in_a_completed_status_stamps_today_as_start_and_end()
     {
         TaskDatePolicy.Apply(ActualDates.None, null, Completed, DateIntent.Unchanged, DateIntent.Unchanged, Today)
-            .Value.End.Should().Be(Today);
+            .Value.Should().Be(ActualDates.Create(Today, Today).Value);
+    }
+
+    [Fact]
+    public void Completing_from_the_backlog_sets_both_dates_and_reopening_the_next_day_keeps_them()
+    {
+        // Owner decision, 2026-12-26.
+        var done = TaskDatePolicy.Apply(ActualDates.None, Backlog, Completed, DateIntent.Unchanged, DateIntent.Unchanged, Today).Value;
+        done.Should().Be(ActualDates.Create(Today, Today).Value);
+
+        TaskDatePolicy.Apply(done, Completed, InProgress, DateIntent.Unchanged, DateIntent.Unchanged, Today.AddDays(1))
+            .Value.Should().Be(done);
+    }
+
+    [Fact]
+    public void A_start_date_cleared_in_the_same_command_stays_empty_when_completing()
+    {
+        TaskDatePolicy.Apply(ActualDates.None, Backlog, Completed, DateIntent.Cleared, DateIntent.Unchanged, Today)
+            .Value.Should().Be(ActualDates.Create(null, Today).Value);
+    }
+
+    [Fact]
+    public void Completing_with_an_earlier_end_date_starts_on_that_day_and_with_a_later_or_no_end_date_today()
+    {
+        Complete(DateIntent.Set(LastWeek)).Should().Be(ActualDates.Create(LastWeek, LastWeek).Value);
+        Complete(DateIntent.Set(Today.AddDays(2))).Should().Be(ActualDates.Create(Today, Today.AddDays(2)).Value);
+        Complete(DateIntent.Cleared).Should().Be(ActualDates.Create(Today, null).Value);
+
+        static ActualDates Complete(DateIntent end) => TaskDatePolicy.Apply(ActualDates.None, Backlog, Completed, DateIntent.Unchanged, end, Today).Value;
+    }
+
+    [Fact]
+    public void Editing_a_completed_record_without_a_start_date_fills_nothing()
+    {
+        var older = ActualDates.Create(null, LastWeek).Value;
+
+        TaskDatePolicy.Apply(older, Completed, Completed, DateIntent.Unchanged, DateIntent.Unchanged, Today).Value.Should().Be(older);
+    }
+
+    [Fact]
+    public void Reopening_a_record_completed_without_a_start_date_is_refused_with_its_own_error()
+    {
+        // Completed before the 2026-12-26 decision: only the end date was recorded.
+        var older = ActualDates.Create(null, LastWeek).Value;
+
+        var refused = TaskDatePolicy.Apply(older, Completed, InProgress, DateIntent.Unchanged, DateIntent.Unchanged, Today);
+
+        refused.Error.Should().Be(new DomainError(DomainErrorCodes.StartDateAfterRecordedEnd, "EndDate"));
+        TaskDatePolicy.Apply(older, Completed, InProgress, DateIntent.Unchanged, DateIntent.Cleared, Today).Value.Should().Be(ActualDates.Create(Today, null).Value);
+        TaskDatePolicy.Apply(older, Completed, InProgress, DateIntent.Unchanged, DateIntent.Set(Today), Today).Value.Should().Be(ActualDates.Create(Today, Today).Value);
+        TaskDatePolicy.Apply(older, Completed, Backlog, DateIntent.Unchanged, DateIntent.Unchanged, Today).Value.Should().Be(older, "the backlog sets no start date");
+        TaskDatePolicy.Apply(older, Completed, InProgress, DateIntent.Unchanged, DateIntent.Unchanged, LastWeek).Value.Should().Be(ActualDates.Create(LastWeek, LastWeek).Value, "the same day is a valid range");
     }
 
     [Fact]

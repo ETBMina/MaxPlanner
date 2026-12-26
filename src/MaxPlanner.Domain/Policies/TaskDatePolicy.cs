@@ -38,10 +38,20 @@ public static class TaskDatePolicy
         var isTransition = from is null || from.Id != to.Id;
         if (isTransition)
         {
-            // An explicit clear in this same command wins over automation (B-04 "explicit manual clear").
-            if (to.SetsStartDate && startDate is null && start.Kind != DateIntentKind.Cleared)
+            // Completing fills a missing StartDate too, so a record completed straight from the backlog can be reopened
+            // later without an inverted range (owner decision, 2026-12-26). An explicit clear in this same command wins
+            // over automation (B-04 "explicit manual clear").
+            if ((to.SetsStartDate || to.IsCompleted) && startDate is null && start.Kind != DateIntentKind.Cleared)
             {
-                startDate = today;
+                // Completed with an earlier EndDate: work cannot have started after it ended.
+                startDate = to.IsCompleted && end.Kind == DateIntentKind.Set && end.Value < today ? end.Value : today;
+
+                // Records completed before that decision can have an EndDate only. Reopening one is refused, with an
+                // error that names the recorded EndDate, because no StartDate is shown that the user could correct.
+                if (!to.IsCompleted && end.Kind == DateIntentKind.Unchanged && endDate < startDate)
+                {
+                    return DomainResult.Failure<ActualDates>(DomainErrorCodes.StartDateAfterRecordedEnd, "EndDate");
+                }
             }
 
             // Completing stamps today even over an earlier EndDate (a re-completion); only an explicit set

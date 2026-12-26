@@ -24,6 +24,7 @@ public sealed record FieldOptionChoice(FieldOptionId? Id, string Label)
 public sealed partial class CustomFieldEditorViewModel : ObservableObject
 {
     private readonly ILocalizedStrings _strings;
+    private readonly StoredNumber _storedNumber = new();
     private bool _isLoading;
 
     public CustomFieldEditorViewModel(FieldDefinition field, WorkflowSnapshot workflow, ILocalizedStrings strings)
@@ -69,7 +70,10 @@ public sealed partial class CustomFieldEditorViewModel : ObservableObject
     [ObservableProperty]
     public partial string Text { get; set; } = string.Empty;
 
-    /// <summary>NaN when empty, as the NumberBox reports it.</summary>
+    /// <summary>
+    /// NaN when empty, as the NumberBox reports it. The stored decimal can hold more digits than this; until the user edits
+    /// the number, the draft value is that decimal.
+    /// </summary>
     [ObservableProperty]
     public partial double Number { get; set; } = double.NaN;
 
@@ -88,7 +92,7 @@ public sealed partial class CustomFieldEditorViewModel : ObservableObject
     /// <summary>A comparable form of the draft value, for dirty tracking and conflict review.</summary>
     public string Signature => Kind switch
     {
-        FieldKind.Number => double.IsNaN(Number) ? string.Empty : Number.ToString("R", CultureInfo.InvariantCulture),
+        FieldKind.Number => _storedNumber.Signature(Number),
         FieldKind.Date => DraftDates.FromPicker(Date)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
         FieldKind.Lookup => SelectedOption?.Id?.Value.ToString("N") ?? string.Empty,
         FieldKind.People or FieldKind.Tags => string.Join(',', Tokens!.Ids.Select(id => id.ToString("N"))),
@@ -105,7 +109,7 @@ public sealed partial class CustomFieldEditorViewModel : ObservableObject
         return value switch
         {
             null => string.Empty,
-            NumberCustomValue number => ((double)number.Value).ToString("R", CultureInfo.InvariantCulture),
+            NumberCustomValue number => StoredNumber.SignatureOf(number.Value),
             DateCustomValue date => date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             LookupCustomValue lookup => field.Options.Any(o => o.Id == lookup.OptionId) ? lookup.OptionId.Value.ToString("N") : string.Empty,
             PeopleCustomValue people => string.Join(',', people.PersonIds.Select(id => id.Value.ToString("N"))),
@@ -128,7 +132,9 @@ public sealed partial class CustomFieldEditorViewModel : ObservableObject
     /// <summary>The draft as display text (the Grid cell's draft value, which a short date can be typed back into).</summary>
     public string DisplayText => Kind switch
     {
-        FieldKind.Number => double.IsNaN(Number) ? string.Empty : Number.ToString("G", CultureInfo.CurrentCulture),
+        FieldKind.Number => _storedNumber.TryGet(Number, out var number)
+            ? number?.ToString("G", CultureInfo.CurrentCulture) ?? string.Empty
+            : Number.ToString("G", CultureInfo.CurrentCulture),
         FieldKind.Date => DraftDates.FromPicker(Date) is { } day ? DateText.ShortDate(day) : string.Empty,
         FieldKind.Lookup => SelectedOption?.Id is null ? string.Empty : SelectedOption.Label,
         FieldKind.People or FieldKind.Tags => string.Join(", ", Tokens!.Tokens.Select(t => t.Name)),
@@ -148,7 +154,7 @@ public sealed partial class CustomFieldEditorViewModel : ObservableObject
             UrlCustomValue url => url.Url.ToString(),
             _ => string.Empty,
         };
-        Number = value is NumberCustomValue number ? (double)number.Value : double.NaN;
+        Number = _storedNumber.Load((value as NumberCustomValue)?.Value);
         Date = value is DateCustomValue date ? DraftDates.ToPicker(date.Value) : null;
         SelectedOption = value is LookupCustomValue lookup ? Options.FirstOrDefault(o => o.Id == lookup.OptionId) : (Options.Count > 0 ? Options[0] : null);
         Tokens?.Load(value switch
@@ -190,18 +196,13 @@ public sealed partial class CustomFieldEditorViewModel : ObservableObject
                 value = url.Value is { } u ? new UrlCustomValue(u) : null;
                 return true;
             case FieldKind.Number:
-                if (double.IsNaN(Number))
-                {
-                    return true;
-                }
-
-                if (double.IsInfinity(Number) || Math.Abs(Number) > (double)decimal.MaxValue)
+                if (!_storedNumber.TryGet(Number, out var number))
                 {
                     Error = _strings.Format("Error_Invalid", Field.Label.Display);
                     return false;
                 }
 
-                value = new NumberCustomValue((decimal)Number);
+                value = number is { } n ? new NumberCustomValue(n) : null;
                 return true;
             case FieldKind.Date:
                 value = DraftDates.FromPicker(Date) is { } day ? new DateCustomValue(day) : null;

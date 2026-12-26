@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Application.ReadModels;
 using MaxPlanner.Application.Settings;
@@ -197,7 +198,7 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
     public bool HasOwner => !string.IsNullOrEmpty(Parent?.Cr.OwnerName);
 
     /// <summary>B-04 helpers come from the status flags, never from labels.</summary>
-    public string StartHelper => Helper("TaskEditor_StartHelper", _workflow.TaskStatuses.Where(s => s.SetsStartDate));
+    public string StartHelper => Helper("TaskEditor_StartHelper", _workflow.TaskStatuses.Where(s => s.SetsStartDate || s.IsCompleted));
 
     public string EndHelper => Helper("TaskEditor_EndHelper", _workflow.TaskStatuses.Where(s => s.IsCompleted));
 
@@ -403,7 +404,7 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
         _ => SubtaskEditorStep.Form,
     };
 
-    protected override async Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation)
+    protected override async Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation)
     {
         var useCases = Context.UseCases;
         var start = DraftDates.Intent(DraftDates.FromPicker(StartDate), (DateOnly?)_baseValues[StartKey], _startCleared);
@@ -413,14 +414,14 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
             var created = await useCases.SubtaskCards.CreateSubtaskCard.ExecuteAsync(
                 new CreateSubtaskCardCommand(operation, _parentId, _cardId, Subtitle, Notes, SelectedStatus?.Id, start, end), CancellationToken.None).ConfigureAwait(true);
             CreatedCardId = created.IsSuccess ? created.Value.Value : null;
-            return created.IsSuccess ? (null, created.Value.CommitSequence) : (created.Error, 0);
+            return ToSaveResult(created);
         }
 
         var card = _base!;
         var updated = await useCases.SubtaskCards.UpdateSubtaskCard.ExecuteAsync(
             new UpdateSubtaskCardCommand(operation, card.Id, card.Revision, Subtitle, Notes, SelectedStatus?.Id ?? card.Status.Id, start, end),
             CancellationToken.None).ConfigureAwait(true);
-        return updated.IsSuccess ? (null, updated.Value.CommitSequence) : (updated.Error, 0);
+        return ToSaveResult(updated);
     }
 
     protected override void OnSaved() =>
@@ -467,6 +468,8 @@ public sealed partial class SubtaskCardEditorViewModel : ConflictEditorViewModel
     }
 
     protected override void ClearFieldErrors() => SubtitleError = StatusError = DateError = NotesError = null;
+
+    protected override object CaptureDraft() => (Capture(), _startCleared, _endCleared, _base?.Revision);
 
     protected override bool ComputeIsDirty() => !Capture().SameAs(_baseValues) || _startCleared || _endCleared;
 

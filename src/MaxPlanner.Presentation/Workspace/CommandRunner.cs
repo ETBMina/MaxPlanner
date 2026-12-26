@@ -51,6 +51,13 @@ public sealed record CommandRequest<T>(string RecordKey, Func<OperationId, Task<
     /// </summary>
     public OperationId? Operation { get; init; }
 
+    /// <summary>
+    /// An earlier save of the same record has an unknown outcome, and this is a new operation for a changed draft
+    /// (<see cref="Workspace.RetryOperation"/>). If this one is refused, the earlier one may have committed without being
+    /// published (T-07), so the store loads the current data and a conflict review compares with what is really saved.
+    /// </summary>
+    public bool FollowsUnknownOutcome { get; init; }
+
     public CommandFailureIndicator FailureIndicator { get; init; } = CommandFailureIndicator.Report;
 
     /// <summary>The text announced for a typed failure; null announces nothing (the caller shows or announces it).</summary>
@@ -217,6 +224,11 @@ internal sealed class CommandRunner(WorkspaceContext context) : ICommandRunner
                     context.Announce(announcement, isFailure: true);
                 }
 
+                if (request.FollowsUnknownOutcome && !failure.IsAppScope)
+                {
+                    context.Store.Resync();
+                }
+
                 return CommandRun<T>.Failed(failure);
             }
 
@@ -225,6 +237,12 @@ internal sealed class CommandRunner(WorkspaceContext context) : ICommandRunner
             {
                 ownsInFlight = false;
                 status.Complete();
+            }
+
+            if (outcome.WasAlreadyApplied)
+            {
+                // The ledger replayed a commit whose outcome was unknown, so it was never published (T-07).
+                context.Store.Resync();
             }
 
             await WhenDisplayedAsync(request, outcome).ConfigureAwait(true);

@@ -39,6 +39,30 @@ public sealed class TaskEndDateFilterTests
     }
 
     [Fact]
+    public void A_from_only_end_range_saved_by_this_version_stays_without_no_date_at_every_start()
+    {
+        var spec = new TaskFilterSpec { EndDate = new DateRangeFilter(From, null, IncludeUndated: false) };
+
+        var once = FilterPersistence.ToTaskSpec(FilterPersistence.ToPreference(spec));
+        var twice = FilterPersistence.ToTaskSpec(FilterPersistence.ToPreference(once));
+
+        once.EndDate.Should().Be(spec.EndDate);
+        twice.EndDate.Should().Be(spec.EndDate);
+    }
+
+    [Fact]
+    public void An_older_from_only_end_range_converts_once_and_no_date_can_then_be_turned_off()
+    {
+        var older = new Application.Preferences.ViewFilterPreference(null, new Dictionary<string, IReadOnlyList<string>> { ["end"] = ["2026-11-01", "", ""] });
+        var converted = FilterPersistence.ToTaskSpec(older);
+        FilterPersistence.ToTaskSpec(FilterPersistence.ToPreference(converted)).EndDate.Should().Be(converted.EndDate);
+
+        var turnedOff = converted with { EndDate = converted.EndDate! with { IncludeUndated = false } };
+
+        FilterPersistence.ToTaskSpec(FilterPersistence.ToPreference(turnedOff)).EndDate.Should().Be(turnedOff.EndDate);
+    }
+
+    [Fact]
     public void A_from_only_end_range_without_no_date_now_means_what_it_shows()
     {
         var spec = new TaskFilterSpec { EndDate = new DateRangeFilter(From, null, IncludeUndated: false) };

@@ -129,6 +129,7 @@ public sealed partial class TaskEditorDialog : ContentDialog
             "EndDate" => EndDateField.DatePicker,
             "Notes" => NotesBox,
             "ChecklistItems" => ChecklistList,
+            "SubtaskCard" => SubtaskCardBox,
             _ => null,
         };
         var picker = field switch

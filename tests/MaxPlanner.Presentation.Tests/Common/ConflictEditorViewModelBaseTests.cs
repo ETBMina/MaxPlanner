@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using MaxPlanner.Application.Abstractions;
 using MaxPlanner.Application.Common;
 using MaxPlanner.Domain.Common;
 using MaxPlanner.Presentation.Common.Dialogs;
@@ -162,7 +163,9 @@ public sealed class ConflictEditorViewModelBaseTests
             return false;
         }
 
-        protected override Task<(AppError? Error, long Sequence)> ExecuteSaveAsync(OperationId operation) => Task.FromResult<(AppError?, long)>((null, 0));
+        protected override Task<AppResult<CommandOutcome<long>>> ExecuteSaveAsync(OperationId operation) => Task.FromResult(AppResult.Success(new CommandOutcome<long>(0, 0, WasAlreadyApplied: false)));
+
+        protected override object CaptureDraft() => string.Empty;
 
         protected override void OnSaved()
         {

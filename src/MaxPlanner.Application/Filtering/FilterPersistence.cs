@@ -24,6 +24,12 @@ public static class FilterPersistence
     /// </summary>
     public const string PeriodKey = "period";
 
+    /// <summary>
+    /// The third part of an End date range with only From, saved without No date. Older versions wrote an empty part there
+    /// and meant "or not ended yet" (<see cref="OlderEndDate"/>); this one says the range means what it shows.
+    /// </summary>
+    private const string DatedOnly = "dated";
+
     public static ViewFilterPreference ToPreference(TaskFilterSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -56,6 +62,11 @@ public static class FilterPersistence
 
         PutDate(fields, "start", spec.StartDate);
         PutDate(fields, "end", spec.EndDate);
+        if (IsFromOnly(spec.EndDate))
+        {
+            fields["end"] = [IsoDate(spec.EndDate!.From), string.Empty, DatedOnly];
+        }
+
         PutPeriod(fields, spec.Period);
         PutCustom(fields, spec.CustomFields);
         return new ViewFilterPreference(spec.HasSearch ? spec.SearchText.Trim() : null, fields);
@@ -83,7 +94,7 @@ public static class FilterPersistence
             Cr = Values(f, "cr") is [var cr] ? cr == NoCr ? CrLinkFilter.NoCr : Guid.TryParse(cr, out var crId) ? CrLinkFilter.For(new ChangeRequestId(crId)) : CrLinkFilter.Any : CrLinkFilter.Any,
             ServiceContains = Values(f, "service") is [var service, ..] ? service : null,
             StartDate = Date(f, "start"),
-            EndDate = OlderEndDate(Date(f, "end")),
+            EndDate = OlderEndDate(Values(f, "end")),
             Period = ParsePeriod(Values(f, PeriodKey)),
             CustomFields = Custom(f),
         };
@@ -185,7 +196,7 @@ public static class FilterPersistence
     }
 
     /// <summary>
-    /// <c>[from, to, "undated" or "", preset…]</c>: the first three parts are the shape older versions wrote and read,
+    /// <c>[from, to, "undated" or "", preset…]</c> (an End date can say "dated", <see cref="DatedOnly"/>): the first three parts are the shape older versions wrote and read,
     /// so an older file loads as Customised plus No date with the same meaning. Presets follow as names, never as
     /// resolved dates, so a saved "This week" still means this week on a later day.
     /// </summary>
@@ -260,10 +271,17 @@ public static class FilterPersistence
 
     /// <summary>
     /// Older versions matched an End Date range with From only (no To) as "ended on or after From, or not ended yet".
-    /// That meaning is now explicit: such a saved range loads with No date (<see cref="DateRangeFilter.IncludeUndated"/>).
+    /// That meaning is now explicit: such a saved range loads with No date (<see cref="DateRangeFilter.IncludeUndated"/>),
+    /// unless this version saved it and marked it <see cref="DatedOnly"/>.
     /// </summary>
-    private static DateRangeFilter? OlderEndDate(DateRangeFilter? range) =>
-        range is { From: not null, To: null, IncludeUndated: false, Presets: DatePresets.None } ? range with { IncludeUndated = true } : range;
+    private static DateRangeFilter? OlderEndDate(IReadOnlyList<string> parts)
+    {
+        var range = ParseDate(parts);
+        return IsFromOnly(range) && !(parts.Count > 2 && parts[2] == DatedOnly) ? range! with { IncludeUndated = true } : range;
+    }
+
+    private static bool IsFromOnly(DateRangeFilter? range) =>
+        range is { From: not null, To: null, IncludeUndated: false, Presets: DatePresets.None };
 
     private static DateRangeFilter? ParseDate(IReadOnlyList<string> parts)
     {

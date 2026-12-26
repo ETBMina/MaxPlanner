@@ -45,6 +45,21 @@ public sealed class SubtaskCardTests
     }
 
     [Fact]
+    [Trait("Req", "B-04")]
+    public void Completing_a_card_from_the_backlog_sets_both_its_dates_so_it_can_be_reopened_later()
+    {
+        var parent = UnlinkedTask(Backlog);
+        var card = SubtaskCard.Create(new SubtaskCardId(Guid.NewGuid()), parent.Id, SubtitleText.Create("Fix freeze copy").Value, null,
+            Backlog, DateIntent.Unchanged, DateIntent.Unchanged, 1_024, Today, Now).Value;
+
+        var done = card.MoveTo(Backlog, Completed, 1_024, DateIntent.Unchanged, DateIntent.Unchanged, Today, Now).Value;
+        var reopened = done.MoveTo(Completed, InProgress, 1_024, DateIntent.Unchanged, DateIntent.Unchanged, Today.AddDays(1), Now).Value;
+
+        (done.Dates.Start, done.Dates.End).Should().Be((Today, Today));
+        reopened.Dates.Should().Be(done.Dates);
+    }
+
+    [Fact]
     public void A_card_requires_a_subtitle()
     {
         SubtitleText.Create("  ").IsSuccess.Should().BeFalse();

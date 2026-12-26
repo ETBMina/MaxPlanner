@@ -111,4 +111,9 @@ internal sealed record DraftValues(
     };
 
     public bool SameAs(DraftValues other) => Keys.All(k => SameAs(other, k));
+
+    // The generated equality would compare the lists by reference.
+    public bool Equals(DraftValues? other) => other is not null && SameAs(other);
+
+    public override int GetHashCode() => HashCode.Combine(Title, Service, Status, Priority, Designer, Developer, Start, End);
 }

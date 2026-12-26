@@ -316,6 +316,9 @@
   <data name="Error_DateRangeInverted" xml:space="preserve">
     <value>The end date can't be before the start date.</value>
   </data>
+  <data name="Error_StartDateAfterRecordedEnd" xml:space="preserve">
+    <value>This status sets the start date to today, which is after the recorded end date. Clear or change the end date first.</value>
+  </data>
   <data name="Error_ServiceRequiredWhenLinked" xml:space="preserve">
     <value>Service is required for a task linked to a CR.</value>
   </data>
@@ -1036,6 +1039,9 @@
   <data name="TaskEditor_FixFields" xml:space="preserve">
     <value>Fix {0} fields to save</value>
   </data>
+  <data name="TaskEditor_SubtaskCardNotAdded" xml:space="preserve">
+    <value>This Subtask card is not added yet. Add it, or clear the text, then save.</value>
+  </data>
   <data name="TaskEditor_StartHelper" xml:space="preserve">
     <value>Set automatically when moved to {0}</value>
   </data>
@@ -1197,6 +1203,9 @@
   </data>
   <data name="Editor_ConflictMessage" xml:space="preserve">
     <value>This {0} changed elsewhere since you opened it. Your changes are not saved.</value>
+  </data>
+  <data name="Editor_AlreadyCreated" xml:space="preserve">
+    <value>This {0} was already created by the earlier save, so your latest changes are not in it. Close this editor and open the saved {0} to make them.</value>
   </data>
   <data name="Record_ChangeRequest" xml:space="preserve">
     <value>CR</value>
@@ -2035,6 +2044,9 @@
   <data name="Record_Settings" xml:space="preserve">
     <value>setting</value>
   </data>
+  <data name="Record_Field" xml:space="preserve">
+    <value>field</value>
+  </data>
   <data name="CustomField_ClearDateName" xml:space="preserve">
     <value>Clear {0}</value>
   </data>
@@ -2647,6 +2659,9 @@
   <data name="LookupRemove_UsageChanged" xml:space="preserve">
     <value>The usage changed. Review the new counts and confirm again.</value>
   </data>
+  <data name="LookupRemove_AlreadyRemoved" xml:space="preserve">
+    <value>"{0}" was already removed, so this choice was not applied. Close this dialog.</value>
+  </data>
   <data name="LookupRemove_Done" xml:space="preserve">
     <value>Removed {0}</value>
   </data>
@@ -2688,6 +2703,9 @@
   </data>
   <data name="FieldDialog_SaveButton" xml:space="preserve">
     <value>Save</value>
+  </data>
+  <data name="FieldDialog_ChangedElsewhere" xml:space="preserve">
+    <value>This field changed after you opened it, by an earlier save or elsewhere. Your changes are not saved. Close this dialog and open the field again.</value>
   </data>
   <data name="FieldDialog_RemoveOption" xml:space="preserve">
     <value>Remove option</value>
