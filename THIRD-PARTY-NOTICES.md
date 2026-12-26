@@ -21,7 +21,7 @@ the license data in each package's own `.nuspec`.
 | Microsoft.Extensions.Logging.Abstractions | 10.0.13 | MIT | [MIT](https://licenses.nuget.org/MIT) |
 | Microsoft.Extensions.Options | 10.0.0 | MIT | [MIT](https://licenses.nuget.org/MIT) |
 | Microsoft.Extensions.Primitives | 10.0.0 | MIT | [MIT](https://licenses.nuget.org/MIT) |
-| Microsoft.NETCore.App.Runtime.win-x64 | 10.0.15 | MIT | [MIT](https://licenses.nuget.org/MIT) |
+| Microsoft.NETCore.App.Runtime.win-x64 | 10.0.16 | MIT | [MIT](https://licenses.nuget.org/MIT) |
 | Microsoft.Web.WebView2 | 1.0.3719.77 | Package license file (LICENSE.txt) | [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) |
 | Microsoft.Windows.SDK.NET.Ref | 10.0.26100.57 | Not stated in the package metadata (unconfirmed) | [https://aka.ms/WinSDKLicenseURL](https://aka.ms/WinSDKLicenseURL) |
 | Microsoft.WindowsAppSDK.Base | 2.0.4 | Package license file (license.txt) | [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) |
@@ -38,7 +38,7 @@ the license data in each package's own `.nuspec`.
 | SQLitePCLRaw.provider.e_sqlite3 | 2.1.13 | Apache-2.0 | [Apache-2.0](https://licenses.nuget.org/Apache-2.0) |
 | System.IO.Packaging | 10.0.2 | MIT | [MIT](https://licenses.nuget.org/MIT) |
 | System.Reactive | 7.0.0 | MIT | [MIT](https://licenses.nuget.org/MIT) |
-| YamlDotNet | 18.1.0 | MIT | [MIT](https://licenses.nuget.org/MIT) |
+| YamlDotNet | 18.1.2 | MIT | [MIT](https://licenses.nuget.org/MIT) |
 
 ## Not a NuGet package
 

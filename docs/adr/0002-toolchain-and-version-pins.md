@@ -20,7 +20,7 @@ T-02 requires exact pins through `global.json`, central package management and l
 | WinUI.TableView | 1.5.1 | ⚠ Grid gate; see ADR 0004 |
 | CommunityToolkit.WinUI.Controls.SettingsControls | 8.2.251219 | Rejected (ADR 0021); pinned only for `spikes/PlatformControls` |
 | DynamicData / System.Reactive compatibility | — | Verified together at runtime in spike 5 (ADR 0010) |
-| Sep / DocumentFormat.OpenXml / Markdig / YamlDotNet | 0.17.1 / 3.5.1 / 1.4.2 / 18.1.0 | See ADR 0012 |
+| Sep / DocumentFormat.OpenXml / Markdig / YamlDotNet | 0.17.1 / 3.5.1 / 1.4.2 / 18.1.2 | See ADR 0012 |
 | Microsoft.Extensions.DependencyInjection | 10.x | No Generic Host |
 | Serilog / Serilog.Sinks.File / Serilog.Extensions.Logging | 4.4.0 / 7.0.0 / 10.0.0 | |
 | Tests | xunit.v3 4.0.2, AwesomeAssertions 9.6.0, TngTech.ArchUnitNET 0.13.4, BenchmarkDotNet 0.15.8 | See ADR 0016 |
