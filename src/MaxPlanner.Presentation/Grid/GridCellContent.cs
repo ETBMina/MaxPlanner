@@ -286,13 +286,20 @@ internal static class GridCellContent
 
     /// <summary>
     /// Follows the row only while <paramref name="element"/> is in the tree: rows outlive their editors, so a
-    /// handler left behind would keep every closed editor alive.
+    /// handler left behind would keep every closed editor alive. An Unloaded that arrives after the element is back in
+    /// the tree is ignored, because the row keeps its open editor then (<see cref="GridRowAttachment"/>).
     /// </summary>
     private static void FollowRow(FrameworkElement element, GridRowViewModel row, Action<string?> onChanged)
     {
         void Handler(object? sender, PropertyChangedEventArgs e) => onChanged(e.PropertyName);
         row.PropertyChanged += Handler;
-        element.Unloaded += (_, _) => row.PropertyChanged -= Handler;
+        element.Unloaded += (_, _) =>
+        {
+            if (!element.IsLoaded)
+            {
+                row.PropertyChanged -= Handler;
+            }
+        };
     }
 
     /// <summary>

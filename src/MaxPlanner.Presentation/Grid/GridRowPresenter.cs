@@ -9,21 +9,20 @@ namespace MaxPlanner.Presentation.Grid;
 /// <summary>
 /// The cells of one Grid row, created in code for the displayed columns (the column set is configurable, B-07).
 /// It follows its row ViewModel: display values refresh in place, and the editing cell switches to its typed
-/// inline editor; flyout editors are opened by the page. Subscriptions live only while the row is loaded, so
-/// recycled containers never keep a row alive.
+/// inline editor; flyout editors are opened by the page. Subscriptions and cells live only while the row is loaded,
+/// so recycled containers never keep a row alive (<see cref="GridRowAttachment"/>).
 /// </summary>
 public sealed partial class GridRowPresenter : Panel
 {
     private readonly List<GridColumnViewModel> _columns = [];
     private IGridCellHost? _host;
     private GridRowViewModel? _row;
-    private bool _isLoaded;
 
     public GridRowPresenter()
     {
         Height = GridColumnLayout.RowHeight;
-        Loaded += (_, _) => Attach();
-        Unloaded += (_, _) => Detach();
+        Loaded += (_, _) => UpdateAttachment();
+        Unloaded += (_, _) => UpdateAttachment();
         DataContextChanged += (_, args) => SetRow(args.NewValue as GridRowViewModel);
     }
 
@@ -35,35 +34,61 @@ public sealed partial class GridRowPresenter : Panel
         return new Size(finalSize.Width, GridColumnLayout.RowHeight);
     }
 
+    private void UpdateAttachment()
+    {
+        switch (GridRowAttachment.Next(IsLoaded, isAttached: _host is not null))
+        {
+            case GridRowAttachmentChange.Attach:
+                Attach();
+                break;
+            case GridRowAttachmentChange.Detach:
+                Detach();
+                break;
+            default:
+                // The cells, and an open editor in them, stay; only a different row refreshes them.
+                SetRow(DataContext as GridRowViewModel);
+                break;
+        }
+    }
+
     private void Attach()
     {
-        _isLoaded = true;
         _host = GridVisualTree.FindHost(this);
-        if (_host is not null)
+        if (_host is null)
         {
-            _host.DisplayLayoutChanged += OnDisplayLayoutChanged;
+            return;
         }
 
-        // Rebuild creates and fills every cell, so the row is attached without first refilling the cells it replaces.
-        SetRow(DataContext as GridRowViewModel, force: true, refresh: false);
+        _host.DisplayLayoutChanged += OnDisplayLayoutChanged;
+
+        // A detached presenter has no cells, so this fills nothing; Rebuild creates and fills every cell once.
+        SetRow(DataContext as GridRowViewModel);
         Rebuild();
     }
 
     private void Detach()
     {
-        _isLoaded = false;
         if (_host is not null)
         {
             _host.DisplayLayoutChanged -= OnDisplayLayoutChanged;
+            _host = null;
         }
 
+        // The cells go too: their content holds the row (for example the row menu's click handler).
         UnsubscribeColumns();
+        Children.Clear();
         SetRow(null);
     }
 
-    private void SetRow(GridRowViewModel? row, bool force = false, bool refresh = true)
+    /// <summary>Follows <paramref name="row"/>; a detached presenter follows none.</summary>
+    private void SetRow(GridRowViewModel? row)
     {
-        if (ReferenceEquals(row, _row) && !force)
+        if (_host is null)
+        {
+            row = null;
+        }
+
+        if (ReferenceEquals(row, _row))
         {
             return;
         }
@@ -74,17 +99,14 @@ public sealed partial class GridRowPresenter : Panel
             _row.DisplayChanged -= OnRowDisplayChanged;
         }
 
-        _row = _isLoaded ? row : null;
+        _row = row;
         if (_row is not null)
         {
             _row.PropertyChanged += OnRowPropertyChanged;
             _row.DisplayChanged += OnRowDisplayChanged;
         }
 
-        if (refresh)
-        {
-            RefreshAll();
-        }
+        RefreshAll();
     }
 
     private void OnDisplayLayoutChanged(object? sender, EventArgs e) => Rebuild();
